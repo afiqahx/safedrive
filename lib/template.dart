@@ -89,6 +89,11 @@ class Template extends StatelessWidget {
             label: 'Home',
           ),
           NavigationDestination(
+            icon: Icon(Icons.location_on_outlined),
+            selectedIcon: Icon(Icons.location_on),
+            label: 'Location',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.history),
             selectedIcon: Icon(Icons.history),
             label: 'History',
