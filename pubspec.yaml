@@ -41,6 +41,9 @@ dependencies:
   cloud_firestore: ^6.3.0
   pdf: ^3.11.3
   http: ^1.6.0
+  geolocator: ^13.0.4
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
 
 dev_dependencies:
   flutter_test:

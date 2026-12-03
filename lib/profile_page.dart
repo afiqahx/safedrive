@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 
 class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
+  final Map<String, dynamic> user;
+
+  const ProfilePage({super.key, required this.user});
 
   @override
   Widget build(BuildContext context) {
+    final username = user['username']?.toString() ?? 'Driver';
+    final userID = user['userID']?.toString() ?? '—';
+    final phone = user['phone']?.toString();
+    final email = user['email']?.toString();
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -23,8 +29,8 @@ class ProfilePage extends StatelessWidget {
               const SizedBox(height: 20),
               Center(
                 child: Column(
-                  children: const [
-                    CircleAvatar(
+                  children: [
+                    const CircleAvatar(
                       radius: 42,
                       backgroundColor: Color(0xFF2878D0),
                       child: Icon(
@@ -33,10 +39,10 @@ class ProfilePage extends StatelessWidget {
                         color: Colors.white,
                       ),
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 12),
                     Text(
-                      'Driver',
-                      style: TextStyle(
+                      username,
+                      style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF142B4A),
@@ -46,16 +52,23 @@ class ProfilePage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 28),
-              const ListTile(
+              ListTile(
                 leading: Icon(Icons.badge_outlined),
                 title: Text('User ID'),
-                trailing: Text('U001'),
+                trailing: Text(userID),
               ),
-              const ListTile(
+              ListTile(
                 leading: Icon(Icons.phone_outlined),
                 title: Text('Phone'),
-                trailing: Text('+1 555 123 4567'),
+                trailing:
+                    Text(phone?.isNotEmpty == true ? phone! : 'Not provided'),
               ),
+              if (email?.isNotEmpty == true)
+                ListTile(
+                  leading: const Icon(Icons.email_outlined),
+                  title: const Text('Email'),
+                  trailing: Text(email!, overflow: TextOverflow.ellipsis),
+                ),
               const ListTile(
                 leading: Icon(Icons.settings_outlined),
                 title: Text('Preferences'),

@@ -6,6 +6,7 @@ import 'home.dart' show HomePage;
 import 'history.dart' show HistoryPage;
 import 'report_profile_pages.dart' show ReportPage;
 import 'profile_page.dart';
+import 'location_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -93,7 +94,9 @@ class _LoginPageState extends State<LoginPage> {
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (context) => const DashboardPage(),
+            builder: (context) => DashboardPage(
+              user: Map<String, dynamic>.from(user as Map),
+            ),
           ),
         );
       } else {
@@ -364,7 +367,9 @@ class _LoginPageState extends State<LoginPage> {
 
 // DASHBOARD NAVIGATION
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key});
+  final Map<String, dynamic> user;
+
+  const DashboardPage({super.key, required this.user});
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -372,16 +377,22 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   int selectedIndex = 0;
-
-  final List<Widget> pages = const [
-    HomePage(),
-    HistoryPage(userID: 1), // Replace 1 with the actual user ID
-    ReportPage(),
-    ProfilePage(),
-  ];
+  bool _locationOpened = false;
 
   @override
   Widget build(BuildContext context) {
+    final userID = int.tryParse(widget.user['userID'].toString()) ?? 0;
+    final pages = [
+      const HomePage(),
+      _locationOpened
+          ? LocationPage(
+              userID: userID,
+              username: widget.user['username']?.toString() ?? 'Driver')
+          : const SizedBox.shrink(),
+      HistoryPage(userID: userID),
+      ReportPage(userID: userID),
+      ProfilePage(user: widget.user),
+    ];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -443,6 +454,7 @@ class _DashboardPageState extends State<DashboardPage> {
         onDestinationSelected: (index) {
           setState(() {
             selectedIndex = index;
+            if (index == 1) _locationOpened = true;
           });
         },
         destinations: const [
@@ -450,6 +462,11 @@ class _DashboardPageState extends State<DashboardPage> {
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.location_on_outlined),
+            selectedIcon: Icon(Icons.location_on),
+            label: 'Location',
           ),
           NavigationDestination(
             icon: Icon(Icons.history),

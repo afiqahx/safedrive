@@ -1,14 +1,51 @@
 import 'package:flutter/material.dart';
+import 'services/api_service.dart';
 
-class ReportPage extends StatelessWidget {
-  const ReportPage({super.key});
+class ReportPage extends StatefulWidget {
+  final int userID;
+
+  const ReportPage({super.key, required this.userID});
+
+  @override
+  State<ReportPage> createState() => _ReportPageState();
+}
+
+class _ReportPageState extends State<ReportPage> {
+  List<Map<String, dynamic>> trips = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTrips();
+  }
+
+  Future<void> _loadTrips() async {
+    final result = await ApiService.getTrips(widget.userID);
+    if (!mounted) return;
+    setState(() {
+      trips = result;
+      isLoading = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final warnings = trips.fold<int>(
+      0,
+      (sum, trip) => sum + (int.tryParse('${trip['totalAlerts']}') ?? 0),
+    );
+    final seconds = trips.fold<int>(
+      0,
+      (sum, trip) => sum + (int.tryParse('${trip['durationSeconds']}') ?? 0),
+    );
+    final driveTime = seconds >= 3600
+        ? '${seconds ~/ 3600}h ${(seconds % 3600) ~/ 60}m'
+        : '${seconds ~/ 60}m';
     final stats = [
-      _StatCard(label: 'Trips', value: '12'),
-      _StatCard(label: 'Warnings', value: '3'),
-      _StatCard(label: 'Safety', value: '92%'),
+      _StatCard(label: 'Trips', value: '${trips.length}'),
+      _StatCard(label: 'Warnings', value: '$warnings'),
+      _StatCard(label: 'Driving time', value: driveTime),
     ];
 
     return Scaffold(
@@ -27,14 +64,18 @@ class ReportPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              Expanded(
-                child: GridView.count(
-                  crossAxisCount: 2,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  children: stats,
+              if (isLoading)
+                const Expanded(
+                    child: Center(child: CircularProgressIndicator()))
+              else
+                Expanded(
+                  child: GridView.count(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    children: stats,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
