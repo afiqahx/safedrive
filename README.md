@@ -33,7 +33,7 @@ Before starting development, make sure you "pull" to have the latest project upd
 >flutter run (To run the application)
 
 # 4. Setup Backend
->cd backend
+>cd safedrive_backend
 >npm install (Install all required Node.js dependencies)
 This will install the packages listed in `package.json`, such as:
 - Express – To create the REST API.
@@ -42,16 +42,16 @@ This will install the packages listed in `package.json`, such as:
 - Dotenv – To manage environment variables.
 
 **Environment Configuration**
-Create a .env file inside the backend folder using the provided .env.example.
+Create a `.env` file inside `safedrive_backend` with these variables:
 
-Example:
-.env
+```env
 DB_HOST=YOUR_DATABASE_HOST
 DB_USER=YOUR_ASSIGNED_USERNAME
 DB_PASSWORD=YOUR_ASSIGNED_PASSWORD
 DB_NAME=safedrive
 DB_PORT=3307
 PORT=3000
+```
 
 Replace the placeholder values with the database connection details provided by the project administrator.
 
@@ -69,13 +69,32 @@ Each team member must configure their own .env file using their assigned MySQL u
 
 If the backend starts successfully, it should display a message indicating that the server is running on port 3000.
 Example:
-SafeDrive API is running on port 3000
+Server running on port 3000
 
 # 6. Run Flutter Application (run in different terminal)
 >cd safedrive
 >flutter run
 
+The app uses `10.0.2.2:3000` for the Android emulator and `localhost:3000`
+for web and desktop. On a physical phone, set the computer's LAN address:
+>flutter run --dart-define=API_BASE_URL=http://YOUR_COMPUTER_LAN_IP:3000
+
 # 7. Database
+Run `database/location_migration.sql` once against the `safedrive` database to
+create the family-circle and live-location tables. Check that `user.username`
+has no duplicates before adding its unique index.
+
+The Location tab uses these API routes:
+- `POST /family-circle/:parentUserID/members` with `{ "username": "..." }`
+- `GET /family-circle/:parentUserID/members`
+- `POST /live-location` to save the latest GPS point and append location history
+- `POST /live-location/:userID/sharing` with `{ "isSharing": true|false }`
+
+To reduce location-history growth, the backend stores at most one history point
+per driver every five minutes while the live location continues updating every
+20 seconds. It deletes location-history points older than 30 days at startup
+and once per day.
+
 **Database Connection Using MySQL Workbench**
 
 1. Open MySQL Workbench.

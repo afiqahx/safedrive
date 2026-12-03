@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'services/api_service.dart';
 import 'signup.dart';
 import 'home.dart' show HomePage;
-import 'location.dart' show LocationPage;
+import 'location_page.dart';
 import 'history.dart' show HistoryPage;
 import 'report_page.dart' show ReportPage;
 import 'profile_screen.dart' show ProfileScreen;
@@ -375,21 +375,7 @@ class DashboardPage extends StatefulWidget {
 
 class _DashboardPageState extends State<DashboardPage> {
   int selectedIndex = 0;
-
-  late final List<Widget> pages;
-
-  @override
-  void initState() {
-    super.initState();
-    final userID = int.tryParse(widget.user['userID']?.toString() ?? '') ?? 0;
-    pages = [
-      const HomePage(),
-      const LocationPage(),
-      HistoryPage(userID: userID),
-      ReportPage(userID: userID),
-      ProfileScreen(userID: userID, onLogout: _logout),
-    ];
-  }
+  bool _locationOpened = false;
 
   void _logout() {
     Navigator.of(context).pushAndRemoveUntil(
@@ -400,6 +386,18 @@ class _DashboardPageState extends State<DashboardPage> {
 
   @override
   Widget build(BuildContext context) {
+    final userID = int.tryParse(widget.user['userID'].toString()) ?? 0;
+    final pages = [
+      const HomePage(),
+      _locationOpened
+          ? LocationPage(
+              userID: userID,
+              username: widget.user['username']?.toString() ?? 'Driver')
+          : const SizedBox.shrink(),
+      HistoryPage(userID: userID),
+      ReportPage(userID: userID),
+      ProfileScreen(userID: userID, onLogout: _logout),
+    ];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -461,6 +459,7 @@ class _DashboardPageState extends State<DashboardPage> {
         onDestinationSelected: (index) {
           setState(() {
             selectedIndex = index;
+            if (index == 1) _locationOpened = true;
           });
         },
         destinations: const [
