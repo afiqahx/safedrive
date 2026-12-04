@@ -491,6 +491,82 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> getEmergencyContacts(int userID) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/users/$userID/emergency-contacts'))
+          .timeout(const Duration(seconds: 15));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == 200,
+        'contacts': data['contacts'] ?? const [],
+        'message': data['message'] ?? 'Could not load emergency contacts.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Unable to connect to the server.',
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> saveEmergencyContact({
+    required int userID,
+    int? contactID,
+    required String name,
+    required String phone,
+    String? relationship,
+  }) async {
+    try {
+      final isUpdate = contactID != null;
+      final uri = Uri.parse(
+        '$baseUrl/users/$userID/emergency-contacts${isUpdate ? '/$contactID' : ''}',
+      );
+      final response = await (isUpdate
+              ? http.put(uri,
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'name': name,
+                    'phone': phone,
+                    'relationship': relationship,
+                  }))
+              : http.post(uri,
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'name': name,
+                    'phone': phone,
+                    'relationship': relationship,
+                  })))
+          .timeout(const Duration(seconds: 10));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == (isUpdate ? 200 : 201),
+        'message': data['message'] ?? 'Could not save emergency contact.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteEmergencyContact({
+    required int userID,
+    required int contactID,
+  }) async {
+    try {
+      final response = await http
+          .delete(
+              Uri.parse('$baseUrl/users/$userID/emergency-contacts/$contactID'))
+          .timeout(const Duration(seconds: 10));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == 200,
+        'message': data['message'] ?? 'Could not delete emergency contact.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
   static Future<Map<String, dynamic>> getReport(
     int userID, {
     required bool allRecords,

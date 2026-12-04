@@ -682,6 +682,117 @@ app.put('/users/:userID/profile', async (req, res) => {
   }
 });
 
+// Emergency contacts belong to one driver and are stored separately from user preferences.
+app.get('/users/:userID/emergency-contacts', async (req, res) => {
+  const userID = Number(req.params.userID);
+  try {
+    const [contacts] = await dbAsync.execute(
+      `SELECT contactID, userID, name, relationship, phone
+       FROM emergency_contact WHERE userID = ? ORDER BY contactID`,
+      [userID]
+    );
+    res.json({ contacts });
+  } catch (err) {
+    console.error('GET EMERGENCY CONTACTS ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to load emergency contacts.' });
+  }
+});
+
+app.post('/users/:userID/emergency-contacts', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+  const relationship = typeof req.body.relationship === 'string'
+    ? req.body.relationship.trim()
+    : '';
+  if (!name || !phone) {
+    return res.status(400).json({ message: 'Name and phone number are required.' });
+  }
+
+  try {
+    const [result] = await dbAsync.execute(
+      `INSERT INTO emergency_contact (userID, name, relationship, phone)
+       VALUES (?, ?, ?, ?)`,
+      [userID, name, relationship || null, phone]
+    );
+    const [contacts] = await dbAsync.execute(
+      `SELECT contactID, userID, name, relationship, phone
+       FROM emergency_contact WHERE contactID = ?`,
+      [result.insertId]
+    );
+    res.status(201).json({ message: 'Emergency contact added.', contact: contacts[0] });
+  } catch (err) {
+    console.error('ADD EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to add emergency contact.' });
+  }
+});
+
+app.put('/users/:userID/emergency-contacts/:contactID', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const contactID = Number(req.params.contactID);
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+  const relationship = typeof req.body.relationship === 'string'
+    ? req.body.relationship.trim()
+    : '';
+  if (!name || !phone) {
+    return res.status(400).json({ message: 'Name and phone number are required.' });
+  }
+
+  try {
+    const [result] = await dbAsync.execute(
+      `UPDATE emergency_contact SET name = ?, relationship = ?, phone = ?
+       WHERE contactID = ? AND userID = ?`,
+      [name, relationship || null, phone, contactID, userID]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Emergency contact not found.' });
+    }
+    res.json({ message: 'Emergency contact updated.' });
+  } catch (err) {
+    console.error('UPDATE EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to update emergency contact.' });
+  }
+});
+
+app.delete('/users/:userID/emergency-contacts/:contactID', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const contactID = Number(req.params.contactID);
+  try {
+    const [result] = await dbAsync.execute(
+      'DELETE FROM emergency_contact WHERE contactID = ? AND userID = ?',
+      [contactID, userID]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Emergency contact not found.' });
+    }
+    res.json({ message: 'Emergency contact deleted.' });
+  } catch (err) {
+    console.error('DELETE EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to delete emergency contact.' });
+  }
+});
+
 // Mark one of the driver's own vehicles as active.
 app.put('/users/:userID/vehicles/:vehicleID/active', async (req, res) => {
   const userID = Number(req.params.userID);
