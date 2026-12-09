@@ -74,9 +74,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final nameController = TextEditingController(
       text: contact?['name']?.toString() ?? '',
     );
-    final relationshipController = TextEditingController(
-      text: contact?['relationship']?.toString() ?? '',
-    );
+    final existingRelationship = contact?['relationship']?.toString().trim() ?? '';
+    const relationships = [
+      'Father',
+      'Mother',
+      'Brother',
+      'Sister',
+      'Sibling',
+      'Spouse',
+      'Son',
+      'Daughter',
+      'Guardian',
+      'Relative',
+      'Friend',
+      'Other',
+    ];
+    String? selectedRelationship = existingRelationship.isEmpty ? null : existingRelationship;
+    final relationshipOptions = {
+      ...relationships,
+      if (existingRelationship.isNotEmpty && !relationships.contains(existingRelationship))
+        existingRelationship,
+    }.toList();
     final phoneController = TextEditingController(
       text: contact?['phone']?.toString() ?? '',
     );
@@ -94,9 +112,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
               validator: _required,
             ),
             const SizedBox(height: 10),
-            _EditField(
-              controller: relationshipController,
-              label: 'Relationship (optional)',
+            DropdownButtonFormField<String>(
+              value: selectedRelationship,
+              decoration: const InputDecoration(
+                labelText: 'Relationship (optional)',
+                border: OutlineInputBorder(),
+              ),
+              hint: const Text('Select relationship'),
+              items: relationshipOptions
+                  .map((relationship) => DropdownMenuItem(
+                        value: relationship,
+                        child: Text(relationship),
+                      ))
+                  .toList(),
+              onChanged: (relationship) => selectedRelationship = relationship,
             ),
             const SizedBox(height: 10),
             _EditField(
@@ -130,12 +159,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         userID: widget.userID,
         contactID: contact == null ? null : _toInt(contact['contactID']),
         name: nameController.text.trim(),
-        relationship: relationshipController.text.trim(),
+        relationship: selectedRelationship ?? '',
         phone: phoneController.text.trim(),
       );
       if (!mounted) {
         nameController.dispose();
-        relationshipController.dispose();
         phoneController.dispose();
         return;
       }
@@ -149,7 +177,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     }
     nameController.dispose();
-    relationshipController.dispose();
     phoneController.dispose();
   }
 
