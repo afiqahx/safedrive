@@ -30,6 +30,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  mjpeg_view: ^1.0.1
 
 dependency_overrides:
   archive: ^4.4.0
