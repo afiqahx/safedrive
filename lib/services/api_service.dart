@@ -29,7 +29,22 @@ class ApiService {
     }
   }
 
+  static const String cameraBaseUrl = 'http://10.0.2.2:5000';
+
+  static Future<Map<String, dynamic>> getCameraStatus() async {
+    final response = await http
+        .get(Uri.parse('$cameraBaseUrl/status'))
+        .timeout(const Duration(seconds: 3));
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+
+    throw Exception('Failed to get camera status.');
+  }
+
   // Login using MySQL through Node.js API
+
   static Future<Map<String, dynamic>> login({
     required String email,
     required String password,
@@ -42,7 +57,7 @@ class ApiService {
               'Content-Type': 'application/json',
             },
             body: jsonEncode({
-              'email': email,
+              'email': email.trim().toLowerCase(),
               'password': password,
             }),
           )
@@ -50,10 +65,26 @@ class ApiService {
 
       final data = jsonDecode(response.body);
 
+      if (data is! Map<String, dynamic>) {
+        return {
+          'success': false,
+          'message': 'Unexpected response from server.',
+        };
+      }
+
       if (response.statusCode == 200) {
+        final user = data['user'];
+
+        if (user is! Map<String, dynamic>) {
+          return {
+            'success': false,
+            'message': 'User information is missing from the server response.',
+          };
+        }
+
         return {
           'success': true,
-          'user': data['user'],
+          'user': user,
         };
       }
 
@@ -61,7 +92,14 @@ class ApiService {
         'success': false,
         'message': data['message'] ?? 'Login failed.',
       };
+    } on TimeoutException {
+      return {
+        'success': false,
+        'message': 'Server timeout. Please try again.',
+      };
     } catch (e) {
+      debugPrint('LOGIN API ERROR: $e');
+
       return {
         'success': false,
         'message': 'Unable to connect to the server.',
@@ -109,14 +147,14 @@ class ApiService {
 
   static Future<Map<String, dynamic>> addFamilyMember({
     required int parentUserID,
-    required String username,
+    required String inviteCode,
   }) async {
     try {
       final response = await http
           .post(
             Uri.parse('$baseUrl/family-circle/$parentUserID/members'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'username': username}),
+            body: jsonEncode({'inviteCode': inviteCode.trim().toUpperCase()}),
           )
           .timeout(const Duration(seconds: 10));
       final decoded = jsonDecode(response.body);
@@ -269,79 +307,175 @@ class ApiService {
   }
 
 // READ: GET VIDEO URL FOR A SPECIFIC TRIP
-  static Future<Map<String, dynamic>?> getTripVideo(
-    int tripID,
+  // GET VIDEO FOR A SPECIFIC MICROSLEEP ALERT
+  static Future<Map<String, dynamic>?> getAlertVideo(
+    int alertID,
   ) async {
     try {
       final response = await http
-          .get(Uri.parse('$baseUrl/trips/$tripID/video'))
+          .get(Uri.parse('$baseUrl/alerts/$alertID/video'))
           .timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+        final data = Map<String, dynamic>.from(
+          jsonDecode(response.body),
+        );
 
         if (data['videoURL'] == null) {
           return null;
         }
 
+        // Convert relative URL into an absolute URL.
+        final videoURL =
+            Uri.parse(baseUrl).resolve(data['videoURL'].toString()).toString();
+
+        data['videoURL'] = videoURL;
+
         return data;
       }
 
-      if (response.statusCode != 404) {
-        print('Get trip video failed: ${response.body}');
-      }
-
+      debugPrint('GET ALERT VIDEO FAILED: ${response.body}');
       return null;
     } catch (e) {
-      print('Get trip video error: $e');
+      debugPrint('GET ALERT VIDEO ERROR: $e');
       return null;
     }
   }
 
   // CREATE: ADD NEW TRIP
+  // Start a new ongoing monitoring session
   static Future<Map<String, dynamic>> createTrip({
     required int userID,
-    required String startTime,
-    required String endTime,
-    required int durationSeconds,
-    required int totalAlerts,
+    String? startTime,
   }) async {
-    try {
-      final requestBody = {
+    final response = await http.post(
+      Uri.parse('$baseUrl/trips'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
         'userID': userID,
-        'startTime': startTime,
-        'endTime': endTime,
-        'durationSeconds': durationSeconds,
-        'totalAlerts': totalAlerts,
-      };
+        if (startTime != null) 'startTime': startTime,
+      }),
+    );
 
-      print('CREATE TRIP REQUEST: $requestBody');
+    final data = jsonDecode(response.body);
 
-      final response = await http.post(
-        Uri.parse('$baseUrl/trips'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(requestBody),
-      );
-
-      print('CREATE TRIP STATUS: ${response.statusCode}');
-      print('CREATE TRIP RESPONSE: ${response.body}');
-
-      final data = jsonDecode(response.body);
-
-      return {
-        'success': response.statusCode == 201,
-        'message': data['message'] ?? 'Failed to create trip.',
-        'error': data['error'] ?? '',
-      };
-    } catch (e) {
-      print('CREATE TRIP ERROR: $e');
-
-      return {
-        'success': false,
-        'message': 'Unable to connect to server.',
-        'error': e.toString(),
-      };
+    if (response.statusCode == 201) {
+      return data;
     }
+
+    throw Exception(data['message'] ?? 'Failed to start monitoring.');
+  }
+
+  // Save eye-state detection
+  static Future<Map<String, dynamic>> saveEyeLog({
+    required int tripID,
+    required String eyeState,
+    double? confidence,
+    double closureDuration = 0,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/trips/$tripID/eye-logs'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'eyeState': eyeState,
+        'confidence': confidence,
+        'closureDuration': closureDuration,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201) {
+      return data;
+    }
+
+    throw Exception(data['message'] ?? 'Failed to save eye-state log.');
+  }
+
+  // Save drowsiness or microsleep alert
+  static Future<Map<String, dynamic>> saveAlert({
+    required int tripID,
+    required String alertType,
+    required String drowsinessLevel,
+    required String message,
+    int? logID,
+  }) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/trips/$tripID/alerts'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'alertType': alertType,
+        'drowsinessLevel': drowsinessLevel,
+        'message': message,
+        'logID': logID,
+      }),
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 201) {
+      return data;
+    }
+
+    throw Exception(data['message'] ?? 'Failed to save alert.');
+  }
+
+  // PAUSE MONITORING SESSION
+  static Future<Map<String, dynamic>> pauseMonitoringSession(
+    int tripID,
+  ) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/camera/session/$tripID/pause'),
+      headers: {'Content-Type': 'application/json'},
+    ).timeout(const Duration(seconds: 10));
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200) {
+      return data;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Failed to pause monitoring session.',
+    );
+  }
+
+  // RESUME MONITORING SESSION
+  static Future<Map<String, dynamic>> resumeMonitoringSession(
+    int tripID,
+  ) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/camera/session/$tripID/resume'),
+      headers: {'Content-Type': 'application/json'},
+    ).timeout(const Duration(seconds: 10));
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200) {
+      return data;
+    }
+
+    throw Exception(
+      data['message'] ?? 'Failed to resume monitoring session.',
+    );
+  }
+
+  // Finish monitoring session
+  static Future<Map<String, dynamic>> finishTrip({
+    required int tripID,
+  }) async {
+    final response = await http.put(
+      Uri.parse('$baseUrl/trips/$tripID/finish'),
+      headers: {'Content-Type': 'application/json'},
+    );
+
+    final data = jsonDecode(response.body);
+
+    if (response.statusCode == 200) {
+      return data;
+    }
+
+    throw Exception(data['message'] ?? 'Failed to finish monitoring.');
   }
 
 // UPDATE: EDIT TRIP TITLE ONLY

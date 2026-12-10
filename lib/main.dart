@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import 'services/api_service.dart';
 import 'signup.dart';
 import 'home.dart' show HomePage;
@@ -388,11 +387,13 @@ class _DashboardPageState extends State<DashboardPage> {
   Widget build(BuildContext context) {
     final userID = int.tryParse(widget.user['userID'].toString()) ?? 0;
     final pages = [
-      const HomePage(),
+      HomePage(userID: userID),
       _locationOpened
           ? LocationPage(
               userID: userID,
-              username: widget.user['username']?.toString() ?? 'Driver')
+              username: widget.user['username']?.toString() ?? 'Driver',
+              inviteCode: widget.user['inviteCode']?.toString() ?? '',
+            )
           : const SizedBox.shrink(),
       HistoryPage(userID: userID),
       ReportPage(userID: userID),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'services/api_service.dart';
 import 'template.dart';
+import 'package:video_player/video_player.dart';
 
 class HistoryPage extends StatefulWidget {
   final int userID;
@@ -17,6 +18,18 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage> {
   List<Map<String, dynamic>> trips = [];
   bool isLoading = true;
+
+  DateTime? parseDatabaseDate(dynamic value) {
+    if (value == null) return null;
+
+    try {
+      return DateTime.parse(
+        value.toString().replaceFirst(' ', 'T'),
+      );
+    } catch (e) {
+      return null;
+    }
+  }
 
   @override
   void initState() {
@@ -42,33 +55,25 @@ class _HistoryPageState extends State<HistoryPage> {
 
   //date format
   String formatDate(dynamic value) {
-    if (value == null) return 'Unknown';
+    final date = parseDatabaseDate(value);
 
-    try {
-      final date = DateTime.parse(value.toString()).toLocal();
+    if (date == null) return 'Unknown';
 
-      return '${date.day.toString().padLeft(2, '0')}/'
-          '${date.month.toString().padLeft(2, '0')}/'
-          '${date.year}';
-    } catch (e) {
-      return value.toString();
-    }
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
   }
 
   String formatTime(dynamic value) {
-    if (value == null) return '--:--';
+    final date = parseDatabaseDate(value);
 
-    try {
-      final date = DateTime.parse(value.toString()).toLocal();
+    if (date == null) return '--:--';
 
-      final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
-      final minute = date.minute.toString().padLeft(2, '0');
-      final period = date.hour >= 12 ? 'PM' : 'AM';
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = date.hour >= 12 ? 'PM' : 'AM';
 
-      return '$hour:$minute $period';
-    } catch (e) {
-      return '--:--';
-    }
+    return '$hour:$minute $period';
   }
 
   //duration format
@@ -597,6 +602,18 @@ class _TripDetailPageState extends State<TripDetailPage> {
 
   int get tripID => int.parse(widget.trip['tripID'].toString());
 
+  DateTime? parseDatabaseDate(dynamic value) {
+    if (value == null) return null;
+
+    try {
+      return DateTime.parse(
+        value.toString().replaceFirst(' ', 'T'),
+      );
+    } catch (e) {
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -620,21 +637,17 @@ class _TripDetailPageState extends State<TripDetailPage> {
   }
 
   String formatDateTime(dynamic value) {
-    if (value == null) return 'Unknown';
+    final date = parseDatabaseDate(value);
 
-    try {
-      final date = DateTime.parse(value.toString()).toLocal();
+    if (date == null) return 'Unknown';
 
-      final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
-      final minute = date.minute.toString().padLeft(2, '0');
-      final period = date.hour >= 12 ? 'PM' : 'AM';
+    final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = date.hour >= 12 ? 'PM' : 'AM';
 
-      return '${date.day.toString().padLeft(2, '0')}/'
-          '${date.month.toString().padLeft(2, '0')}/'
-          '${date.year}  $hour:$minute $period';
-    } catch (e) {
-      return value.toString();
-    }
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}  $hour:$minute $period';
   }
 
   String formatDuration(dynamic value) {
@@ -970,6 +983,25 @@ class AlertVideoPage extends StatefulWidget {
 class _AlertVideoPageState extends State<AlertVideoPage> {
   Map<String, dynamic>? videoData;
   bool isLoading = true;
+  VideoPlayerController? _videoController;
+  String? videoError;
+  DateTime? parseDatabaseDate(dynamic value) {
+    if (value == null) return null;
+
+    try {
+      return DateTime.parse(
+        value.toString().replaceFirst(' ', 'T'),
+      );
+    } catch (e) {
+      return null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _videoController?.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -979,16 +1011,68 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
 
   //load video data for the trip
   Future<void> loadVideo() async {
-    final result = await ApiService.getTripVideo(
-      widget.tripID,
-    );
+    try {
+      final alertID = int.tryParse(
+        widget.alert['alertID'].toString(),
+      );
 
-    if (!mounted) return;
+      if (alertID == null) {
+        setState(() {
+          videoError = 'Invalid alert ID.';
+          isLoading = false;
+        });
+        return;
+      }
+      final result = await ApiService.getAlertVideo(alertID);
 
-    setState(() {
-      videoData = result;
-      isLoading = false;
-    });
+      if (result == null || result['videoURL'] == null) {
+        if (!mounted) return;
+
+        setState(() {
+          videoData = null;
+          isLoading = false;
+        });
+        return;
+      }
+
+      final videoUrl = result['videoURL'].toString();
+
+      if (videoUrl.isEmpty) {
+        if (!mounted) return;
+
+        setState(() {
+          videoData = null;
+          isLoading = false;
+        });
+        return;
+      }
+
+      final controller = VideoPlayerController.networkUrl(
+        Uri.parse(videoUrl),
+      );
+
+      await controller.initialize();
+
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+
+      setState(() {
+        videoData = result;
+        _videoController = controller;
+        isLoading = false;
+      });
+    } catch (e) {
+      debugPrint('LOAD VIDEO ERROR: $e');
+
+      if (!mounted) return;
+
+      setState(() {
+        videoError = 'Unable to load video. Please try again.';
+        isLoading = false;
+      });
+    }
   }
 
   //alert time offset from video start
@@ -1000,13 +1084,17 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
     }
 
     try {
-      final videoStart = DateTime.parse(
-        videoData!['videoStartTime'].toString(),
+      final videoStart = parseDatabaseDate(
+        videoData!['videoStartTime'],
       );
 
-      final alertTime = DateTime.parse(
-        widget.alert['alertTime'].toString(),
+      final alertTime = parseDatabaseDate(
+        widget.alert['alertTime'],
       );
+
+      if (videoStart == null || alertTime == null) {
+        return 'Not available';
+      }
 
       final difference = alertTime.difference(videoStart);
 
@@ -1062,41 +1150,7 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          Container(
-            height: 210,
-            decoration: BoxDecoration(
-              color: AppColors.navy,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.play_circle_outline,
-                  size: 65,
-                  color: Colors.white,
-                ),
-                SizedBox(height: 12),
-                Text(
-                  'Video Preview',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 5),
-                Text(
-                  'Video playback will be available\nwhen a recording is stored.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _buildVideoPlayer(),
           const SizedBox(height: 22),
           const Text(
             'Alert Information',
@@ -1117,6 +1171,10 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
           _videoDetail(
             'Alert Time',
             formatDateTime(alert['alertTime']),
+          ),
+          _videoDetail(
+            'Video Offset',
+            getVideoOffset(),
           ),
           _videoDetail(
             'Eye State',
@@ -1160,6 +1218,108 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
                 fontWeight: FontWeight.w500,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVideoPlayer() {
+    if (isLoading) {
+      return const SizedBox(
+        height: 210,
+        child: Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    if (videoError != null) {
+      return Container(
+        height: 210,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.navy,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Text(
+          videoError!,
+          style: const TextStyle(color: Colors.white),
+        ),
+      );
+    }
+
+    if (_videoController == null || !_videoController!.value.isInitialized) {
+      return Container(
+        height: 210,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.navy,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.video_library_outlined,
+              size: 55,
+              color: Colors.white,
+            ),
+            SizedBox(height: 10),
+            Text(
+              'No video recording available',
+              style: TextStyle(color: Colors.white),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final controller = _videoController!;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: AspectRatio(
+              aspectRatio: controller.value.aspectRatio,
+              child: VideoPlayer(controller),
+            ),
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                iconSize: 35,
+                color: Colors.white,
+                icon: Icon(
+                  controller.value.isPlaying
+                      ? Icons.pause_circle
+                      : Icons.play_circle,
+                ),
+                onPressed: () {
+                  setState(() {
+                    controller.value.isPlaying
+                        ? controller.pause()
+                        : controller.play();
+                  });
+                },
+              ),
+              Expanded(
+                child: VideoProgressIndicator(
+                  controller,
+                  allowScrubbing: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

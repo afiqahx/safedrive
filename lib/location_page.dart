@@ -3,14 +3,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:flutter/services.dart';
 import 'services/api_service.dart';
 import 'template.dart';
 
 class LocationPage extends StatefulWidget {
   final int userID;
   final String username;
+  final String inviteCode;
 
-  const LocationPage({super.key, required this.userID, required this.username});
+  const LocationPage({
+    super.key,
+    required this.userID,
+    required this.username,
+    required this.inviteCode,
+  });
 
   @override
   State<LocationPage> createState() => _LocationPageState();
@@ -20,6 +27,7 @@ class _LocationPageState extends State<LocationPage> {
   final MapController _mapController = MapController();
   final _usernameController = TextEditingController();
   final _scrollController = ScrollController();
+  final TextEditingController inviteCodeController = TextEditingController();
   List<Map<String, dynamic>> _members = [];
   Position? _position;
   bool _loading = true;
@@ -30,6 +38,7 @@ class _LocationPageState extends State<LocationPage> {
   String? _locationError;
   Timer? _refreshTimer;
   Timer? _locationTimer;
+  int get userID => widget.userID;
 
   @override
   void initState() {
@@ -48,6 +57,7 @@ class _LocationPageState extends State<LocationPage> {
     _locationTimer?.cancel();
     _usernameController.dispose();
     _scrollController.dispose();
+    inviteCodeController.dispose();
     super.dispose();
   }
 
@@ -110,40 +120,134 @@ class _LocationPageState extends State<LocationPage> {
   }
 
   Future<void> _addMember() async {
-    _usernameController.clear();
-    final username = await showDialog<String>(
+    inviteCodeController.clear();
+
+    final inviteCode = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Add a family member'),
-        content: TextField(
-          controller: _usernameController,
-          autofocus: true,
-          textCapitalization: TextCapitalization.none,
-          decoration: const InputDecoration(
-            labelText: 'Username',
-            hintText: 'e.g. nurul',
-            prefixIcon: Icon(Icons.person_outline),
+        title: const Text('Add a Family Member'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // OWNER'S INVITATION CODE
+              const Text(
+                'Your Invitation Code',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F3F8),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        widget.inviteCode,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 2,
+                          color: Color(0xFF2878D0),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.copy),
+                      onPressed: () {
+                        Clipboard.setData(
+                          ClipboardData(text: widget.inviteCode),
+                        );
+
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Invitation code copied!'),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // ENTER ANOTHER USER'S INVITATION CODE
+              const Text(
+                "Enter Member's Invitation Code",
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+
+              const SizedBox(height: 8),
+
+              TextField(
+                controller: inviteCodeController,
+                autofocus: true,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Invite Code',
+                  hintText: 'e.g. ABC12345',
+                  prefixIcon: Icon(Icons.vpn_key),
+                  border: OutlineInputBorder(),
+                ),
+                onSubmitted: (value) {
+                  Navigator.pop(dialogContext, value.trim());
+                },
+              ),
+            ],
           ),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, _usernameController.text.trim()),
-              child: const Text('Add')),
+            onPressed: () {
+              Navigator.pop(
+                dialogContext,
+                inviteCodeController.text.trim(),
+              );
+            },
+            child: const Text('Add'),
+          ),
         ],
       ),
     );
-    if (username == null || username.isEmpty || !mounted) return;
+
+    if (inviteCode == null || inviteCode.isEmpty || !mounted) {
+      return;
+    }
+
     final result = await ApiService.addFamilyMember(
-        parentUserID: widget.userID, username: username);
+      parentUserID: userID,
+      inviteCode: inviteCode,
+    );
+
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(result['message'] as String)));
-    if (result['success'] == true) await _refresh();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result['message'] ?? 'Something went wrong.'),
+      ),
+    );
+
+    if (result['success'] == true) {
+      await _refresh();
+    }
   }
 
   bool _isSharing(Map<String, dynamic> member) =>
@@ -506,7 +610,7 @@ class _LocationPageState extends State<LocationPage> {
           const SizedBox(height: 3),
           Text(
               _locationError ??
-                  'Add a member by username to share live locations.',
+                  'Add a member using their invite code to share live locations.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.grey, fontSize: 10)),
         ])),

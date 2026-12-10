@@ -30,7 +30,6 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  mjpeg_view: ^1.0.1
 
 # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -47,6 +46,8 @@ dependencies:
   flutter_map: ^8.4.0
   latlong2: ^0.10.1
   url_launcher: ^6.3.3
+  mjpeg_view: ^1.0.1
+  video_player: ^2.14.1
 
 dependency_overrides:
   archive: ^4.4.0
