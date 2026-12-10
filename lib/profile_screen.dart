@@ -30,13 +30,189 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
   Map<String, dynamic> _user = {};
   List<Map<String, dynamic>> _vehicles = [];
+  List<Map<String, dynamic>> _emergencyContacts = [];
+  bool _contactsLoading = true;
+  String? _contactsError;
   int? _selectedVehicleID;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadEmergencyContacts();
     _loadPreferences();
+  }
+
+  Future<void> _loadEmergencyContacts() async {
+    if (mounted) {
+      setState(() {
+        _contactsLoading = true;
+        _contactsError = null;
+      });
+    }
+    final result = await ApiService.getEmergencyContacts(widget.userID);
+    if (!mounted) return;
+    if (result['success'] != true) {
+      setState(() {
+        _contactsLoading = false;
+        _contactsError = result['message']?.toString() ??
+            'Could not load emergency contacts.';
+      });
+      return;
+    }
+    setState(() {
+      _contactsLoading = false;
+      _contactsError = null;
+      _emergencyContacts = ((result['contacts'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((contact) => Map<String, dynamic>.from(contact))
+          .toList();
+    });
+  }
+
+  Future<void> _editEmergencyContact({Map<String, dynamic>? contact}) async {
+    final nameController = TextEditingController(
+      text: contact?['name']?.toString() ?? '',
+    );
+    final existingRelationship = contact?['relationship']?.toString().trim() ?? '';
+    const relationships = [
+      'Father',
+      'Mother',
+      'Brother',
+      'Sister',
+      'Sibling',
+      'Spouse',
+      'Son',
+      'Daughter',
+      'Guardian',
+      'Relative',
+      'Friend',
+      'Other',
+    ];
+    String? selectedRelationship = existingRelationship.isEmpty ? null : existingRelationship;
+    final relationshipOptions = {
+      ...relationships,
+      if (existingRelationship.isNotEmpty && !relationships.contains(existingRelationship))
+        existingRelationship,
+    }.toList();
+    final phoneController = TextEditingController(
+      text: contact?['phone']?.toString() ?? '',
+    );
+    final formKey = GlobalKey<FormState>();
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(contact == null ? 'Add Emergency Contact' : 'Edit Contact'),
+        content: Form(
+          key: formKey,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _EditField(
+              controller: nameController,
+              label: 'Name',
+              validator: _required,
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: selectedRelationship,
+              decoration: const InputDecoration(
+                labelText: 'Relationship (optional)',
+                border: OutlineInputBorder(),
+              ),
+              hint: const Text('Select relationship'),
+              items: relationshipOptions
+                  .map((relationship) => DropdownMenuItem(
+                        value: relationship,
+                        child: Text(relationship),
+                      ))
+                  .toList(),
+              onChanged: (relationship) => selectedRelationship = relationship,
+            ),
+            const SizedBox(height: 10),
+            _EditField(
+              controller: phoneController,
+              label: 'Phone number',
+              keyboardType: TextInputType.phone,
+              validator: _required,
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() == true) {
+                Navigator.pop(dialogContext, true);
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldSave == true && mounted) {
+      setState(() => _saving = true);
+      final result = await ApiService.saveEmergencyContact(
+        userID: widget.userID,
+        contactID: contact == null ? null : _toInt(contact['contactID']),
+        name: nameController.text.trim(),
+        relationship: selectedRelationship ?? '',
+        phone: phoneController.text.trim(),
+      );
+      if (!mounted) {
+        nameController.dispose();
+        phoneController.dispose();
+        return;
+      }
+      setState(() => _saving = false);
+      if (result['success'] == true) {
+        await _loadEmergencyContacts();
+        if (mounted) _showMessage('Emergency contact saved.');
+      } else {
+        _showMessage(result['message']?.toString() ??
+            'Could not save emergency contact.');
+      }
+    }
+    nameController.dispose();
+    phoneController.dispose();
+  }
+
+  Future<void> _deleteEmergencyContact(Map<String, dynamic> contact) async {
+    final shouldDelete = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete contact?'),
+        content: Text('Remove ${contact['name']} from emergency contacts?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (shouldDelete != true || !mounted) return;
+    setState(() => _saving = true);
+    final result = await ApiService.deleteEmergencyContact(
+      userID: widget.userID,
+      contactID: _toInt(contact['contactID']) ?? -1,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (result['success'] == true) {
+      await _loadEmergencyContacts();
+      if (mounted) _showMessage('Emergency contact deleted.');
+    } else {
+      _showMessage(
+          result['message']?.toString() ?? 'Could not delete contact.');
+    }
   }
 
   Future<void> _loadPreferences() async {
@@ -374,6 +550,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onLogout: widget.onLogout,
           ),
           const SizedBox(height: 14),
+          _EmergencyContactsCard(
+            contacts: _emergencyContacts,
+            loading: _contactsLoading,
+            error: _contactsError,
+            onAdd: () => _editEmergencyContact(),
+            onEdit: (contact) => _editEmergencyContact(contact: contact),
+            onDelete: _deleteEmergencyContact,
+            onRetry: _loadEmergencyContacts,
+          ),
+          const SizedBox(height: 14),
           _PreferencesCard(
             buzzerEnabled: _buzzerEnabled,
             notificationsEnabled: _notificationsEnabled,
@@ -671,6 +857,267 @@ class _InfoRow extends StatelessWidget {
                       color: Color(0xFF263B59),
                       fontWeight: FontWeight.w600))),
         ]),
+      );
+}
+
+class _EmergencyContactsCard extends StatelessWidget {
+  const _EmergencyContactsCard({
+    required this.contacts,
+    required this.loading,
+    required this.error,
+    required this.onAdd,
+    required this.onEdit,
+    required this.onDelete,
+    required this.onRetry,
+  });
+
+  final List<Map<String, dynamic>> contacts;
+  final bool loading;
+  final String? error;
+  final VoidCallback onAdd;
+  final ValueChanged<Map<String, dynamic>> onEdit;
+  final ValueChanged<Map<String, dynamic>> onDelete;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(21),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0D142B4A),
+              blurRadius: 8,
+              offset: Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Expanded(
+              child: Text(
+                'EMERGENCY CONTACTS',
+                style: TextStyle(
+                  color: Color(0xFF142B4A),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .2,
+                ),
+              ),
+            ),
+            if (!loading)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF0F0),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${contacts.length}',
+                  style: const TextStyle(
+                    color: Color(0xFFE84F55),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            const SizedBox(width: 9),
+            SizedBox(
+              height: 34,
+              child: FilledButton.icon(
+                onPressed: loading ? null : onAdd,
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('Add Number', style: TextStyle(fontSize: 11)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF2862E9),
+                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+          const Divider(height: 20),
+          const Text(
+            'Saved for emergency use. Automatic alerts are not connected yet.',
+            style: TextStyle(fontSize: 10, color: Color(0xFF8A98AA)),
+          ),
+          const SizedBox(height: 12),
+          if (loading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else if (error != null)
+            Row(children: [
+              Expanded(
+                child: Text(error!,
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFFB54747))),
+              ),
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+            ])
+          else if (contacts.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: Text(
+                  'No emergency contacts yet. Add a number to get started.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: Color(0xFF718096)),
+                ),
+              ),
+            )
+          else
+            for (var index = 0; index < contacts.length; index++) ...[
+              if (index > 0) const SizedBox(height: 9),
+              _EmergencyContactTile(
+                contact: contacts[index],
+                onEdit: () => onEdit(contacts[index]),
+                onDelete: () => onDelete(contacts[index]),
+              ),
+            ],
+        ]),
+      );
+}
+
+class _EmergencyContactTile extends StatelessWidget {
+  const _EmergencyContactTile({
+    required this.contact,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Map<String, dynamic> contact;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF7F9FC),
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: const Color(0xFFEEF2F7)),
+        ),
+        child: Row(children: [
+          const CircleAvatar(
+            radius: 20,
+            backgroundColor: Color(0xFFFFF0F0),
+            child:
+                Icon(Icons.call_outlined, color: Color(0xFFE84F55), size: 19),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(
+                      contact['name']?.toString() ?? 'Contact',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF142B4A),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if ((contact['relationship']?.toString().trim() ?? '')
+                      .isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE9EEF5),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          contact['relationship'].toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 8,
+                              color: Color(0xFF52637A),
+                              fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                ]),
+                const SizedBox(height: 4),
+                Text(
+                  contact['phone']?.toString() ?? '',
+                  style: const TextStyle(
+                    color: Color(0xFF718096),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 5),
+          _ContactActionButton(
+            tooltip: 'Edit contact',
+            icon: Icons.edit_outlined,
+            color: const Color(0xFF2862E9),
+            onPressed: onEdit,
+          ),
+          const SizedBox(width: 5),
+          _ContactActionButton(
+            tooltip: 'Delete contact',
+            icon: Icons.delete_outline,
+            color: const Color(0xFFE84F55),
+            onPressed: onDelete,
+          ),
+        ]),
+      );
+}
+
+class _ContactActionButton extends StatelessWidget {
+  const _ContactActionButton({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 32,
+        height: 34,
+        child: IconButton(
+          tooltip: tooltip,
+          padding: EdgeInsets.zero,
+          onPressed: onPressed,
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: color,
+            side: BorderSide(color: color.withValues(alpha: .14)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(9),
+            ),
+          ),
+          icon: Icon(icon, size: 17),
+        ),
       );
 }
 

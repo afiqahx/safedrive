@@ -32,10 +32,7 @@ dependencies:
     sdk: flutter
   mjpeg_view: ^1.0.1
 
-dependency_overrides:
-  archive: ^4.4.0
-
-  # The following adds the Cupertino Icons font to your application.
+# The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.6
   firebase_core: ^4.7.0
@@ -44,8 +41,15 @@ dependency_overrides:
   cloud_firestore: ^6.3.0
   pdf: ^3.11.3
   http: ^1.6.0
-  printing: 5.14.3
-  shared_preferences: 2.3.5
+  printing: ^5.14.3
+  shared_preferences: ^2.3.5
+  geolocator: ^13.0.4
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  url_launcher: ^6.3.3
+
+dependency_overrides:
+  archive: ^4.4.0
 
 dev_dependencies:
   flutter_test:

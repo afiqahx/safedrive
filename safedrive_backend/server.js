@@ -1,6 +1,8 @@
 const express = require('express');
 const cors = require('cors');
 const db = require('./db');
+const LOCATION_HISTORY_SAMPLE_MINUTES = 5;
+const LOCATION_HISTORY_RETENTION_DAYS = 30;
 
 const app = express();
 const dbAsync = db.promise();
@@ -27,6 +29,145 @@ app.get('/users', (req, res) => {
     }
   );
 });
+
+// Add a family-circle member by their unique username.
+app.post('/family-circle/:parentUserID/members', (req, res) => {
+  const parentUserID = Number(req.params.parentUserID);
+  const username = String(req.body.username || '').trim();
+
+  if (!Number.isInteger(parentUserID) || parentUserID < 1 || !username) {
+    return res.status(400).json({ message: 'A valid user ID and username are required.' });
+  }
+
+  db.query('SELECT userID, username FROM `user` WHERE username = ? LIMIT 1', [username], (lookupErr, users) => {
+    if (lookupErr) return res.status(500).json({ message: 'Could not look up that username.' });
+    if (!users.length) return res.status(404).json({ message: 'No account found with that username.' });
+    const member = users[0];
+    if (member.userID === parentUserID) return res.status(400).json({ message: 'You cannot add your own account.' });
+
+    db.query(
+      `INSERT INTO family_circle (parentUserID, memberUserID, status)
+       VALUES (?, ?, 'Active')`,
+      [parentUserID, member.userID],
+      (insertErr, result) => {
+        if (insertErr?.code === 'ER_DUP_ENTRY') {
+          return res.status(409).json({ message: 'This member is already in your circle.' });
+        }
+        if (insertErr) return res.status(500).json({ message: 'Could not add this family member.' });
+        res.status(201).json({ message: 'Family member added.', circleID: result.insertId, username: member.username });
+      },
+    );
+  });
+});
+
+// Return active circle members with their latest shared location.
+app.get('/family-circle/:parentUserID/members', (req, res) => {
+  const parentUserID = Number(req.params.parentUserID);
+  if (!Number.isInteger(parentUserID) || parentUserID < 1) {
+    return res.status(400).json({ message: 'A valid user ID is required.' });
+  }
+  const sql = `
+    SELECT u.userID, u.username, fc.relationshipLabel, fc.status AS circleStatus,
+      ll.latitude, ll.longitude, ll.locationName, ll.speedKmh,
+      CASE
+        WHEN EXISTS (
+          SELECT 1 FROM alert_notification an
+          WHERE an.tripID = ll.tripID AND an.alertStatus = 'Active'
+        ) THEN 'Alert Active'
+        ELSE COALESCE(ll.driverStatus, 'Offline')
+      END AS driverStatus,
+      ll.isSharing, ll.tripID, ll.recordedAt, ts.tripTitle, ts.startTime
+    FROM family_circle fc
+    JOIN \`user\` u ON u.userID = fc.memberUserID
+    LEFT JOIN live_location ll ON ll.userID = u.userID
+    LEFT JOIN trip_session ts ON ts.tripID = ll.tripID
+    WHERE fc.parentUserID = ? AND fc.status = 'Active'
+    ORDER BY fc.createdAt DESC`;
+  db.query(sql, [parentUserID], (err, results) => {
+    if (err) return res.status(500).json({ message: 'Could not load family locations.' });
+    res.json(results);
+  });
+});
+
+app.post('/live-location/:userID/sharing', (req, res) => {
+  const userID = Number(req.params.userID);
+  const isSharing = req.body.isSharing === true;
+  if (!Number.isInteger(userID) || userID < 1) {
+    return res.status(400).json({ message: 'A valid user ID is required.' });
+  }
+  db.query('UPDATE live_location SET isSharing = ? WHERE userID = ?', [isSharing ? 1 : 0, userID], (err, result) => {
+    if (err) return res.status(500).json({ message: 'Could not update location sharing.' });
+    if (!result.affectedRows) return res.status(404).json({ message: 'No live location is registered for this user yet.' });
+    res.json({ message: isSharing ? 'Location sharing resumed.' : 'Location sharing paused.' });
+  });
+});
+
+// Update the latest shared point and append it to location history.
+app.post('/live-location', (req, res) => {
+  const { userID, tripID = null, latitude, longitude, locationName = null,
+    speedKmh = 0, driverStatus = 'Attentive', isSharing = true } = req.body;
+  const allowedStatuses = ['Alert Active', 'Attentive', 'Rest Stop', 'Offline'];
+  if (!Number.isInteger(Number(userID)) || Number(userID) < 1 ||
+      !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude)) ||
+      !allowedStatuses.includes(driverStatus)) {
+    return res.status(400).json({ message: 'Valid user ID, coordinates, and driver status are required.' });
+  }
+  const values = [Number(userID), tripID || null, Number(latitude), Number(longitude),
+    locationName, Number(speedKmh) || 0, driverStatus, isSharing ? 1 : 0];
+  db.query(
+    `INSERT INTO live_location
+      (userID, tripID, latitude, longitude, locationName, speedKmh, driverStatus, isSharing, recordedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE tripID = VALUES(tripID), latitude = VALUES(latitude),
+       longitude = VALUES(longitude), locationName = VALUES(locationName),
+       speedKmh = VALUES(speedKmh), driverStatus = VALUES(driverStatus),
+       isSharing = VALUES(isSharing), recordedAt = NOW()`,
+    values,
+    (err) => {
+      if (err) return res.status(500).json({ message: 'Could not update live location.' });
+      if (!isSharing) return res.json({ message: 'Location sharing paused.' });
+      db.query(
+        `SELECT historyID FROM location_history
+         WHERE userID = ?
+           AND recordedAt >= DATE_SUB(NOW(), INTERVAL ${LOCATION_HISTORY_SAMPLE_MINUTES} MINUTE)
+         LIMIT 1`,
+        [Number(userID)],
+        (checkErr, recentPoints) => {
+          if (checkErr) return res.status(500).json({ message: 'Could not check location history.' });
+          if (recentPoints.length > 0) return res.json({ message: 'Location updated.' });
+          db.query(
+            `INSERT INTO location_history
+              (userID, tripID, latitude, longitude, locationName, speedKmh, recordedAt)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+            values.slice(0, 6),
+            (historyErr) => {
+              if (historyErr) return res.status(500).json({ message: 'Location updated, but history could not be saved.' });
+              res.json({ message: 'Location updated.' });
+            },
+          );
+        },
+      );
+    },
+  );
+});
+
+function pruneLocationHistory() {
+  db.query(
+    `DELETE FROM location_history
+     WHERE recordedAt < DATE_SUB(NOW(), INTERVAL ${LOCATION_HISTORY_RETENTION_DAYS} DAY)`,
+    (err, result) => {
+      if (err) {
+        console.error('Location-history cleanup failed:', err.message);
+        return;
+      }
+      if (result.affectedRows > 0) {
+        console.log(
+          `Removed ${result.affectedRows} location-history rows older than ${LOCATION_HISTORY_RETENTION_DAYS} days.`,
+        );
+      }
+    },
+  );
+}
 
 // Sign Up / register a new user
 app.post('/register', (req, res) => {
@@ -541,6 +682,117 @@ app.put('/users/:userID/profile', async (req, res) => {
   }
 });
 
+// Emergency contacts belong to one driver and are stored separately from user preferences.
+app.get('/users/:userID/emergency-contacts', async (req, res) => {
+  const userID = Number(req.params.userID);
+  try {
+    const [contacts] = await dbAsync.execute(
+      `SELECT contactID, userID, name, relationship, phone
+       FROM emergency_contact WHERE userID = ? ORDER BY contactID`,
+      [userID]
+    );
+    res.json({ contacts });
+  } catch (err) {
+    console.error('GET EMERGENCY CONTACTS ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to load emergency contacts.' });
+  }
+});
+
+app.post('/users/:userID/emergency-contacts', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+  const relationship = typeof req.body.relationship === 'string'
+    ? req.body.relationship.trim()
+    : '';
+  if (!name || !phone) {
+    return res.status(400).json({ message: 'Name and phone number are required.' });
+  }
+
+  try {
+    const [result] = await dbAsync.execute(
+      `INSERT INTO emergency_contact (userID, name, relationship, phone)
+       VALUES (?, ?, ?, ?)`,
+      [userID, name, relationship || null, phone]
+    );
+    const [contacts] = await dbAsync.execute(
+      `SELECT contactID, userID, name, relationship, phone
+       FROM emergency_contact WHERE contactID = ?`,
+      [result.insertId]
+    );
+    res.status(201).json({ message: 'Emergency contact added.', contact: contacts[0] });
+  } catch (err) {
+    console.error('ADD EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to add emergency contact.' });
+  }
+});
+
+app.put('/users/:userID/emergency-contacts/:contactID', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const contactID = Number(req.params.contactID);
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const phone = typeof req.body.phone === 'string' ? req.body.phone.trim() : '';
+  const relationship = typeof req.body.relationship === 'string'
+    ? req.body.relationship.trim()
+    : '';
+  if (!name || !phone) {
+    return res.status(400).json({ message: 'Name and phone number are required.' });
+  }
+
+  try {
+    const [result] = await dbAsync.execute(
+      `UPDATE emergency_contact SET name = ?, relationship = ?, phone = ?
+       WHERE contactID = ? AND userID = ?`,
+      [name, relationship || null, phone, contactID, userID]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Emergency contact not found.' });
+    }
+    res.json({ message: 'Emergency contact updated.' });
+  } catch (err) {
+    console.error('UPDATE EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to update emergency contact.' });
+  }
+});
+
+app.delete('/users/:userID/emergency-contacts/:contactID', async (req, res) => {
+  const userID = Number(req.params.userID);
+  const contactID = Number(req.params.contactID);
+  try {
+    const [result] = await dbAsync.execute(
+      'DELETE FROM emergency_contact WHERE contactID = ? AND userID = ?',
+      [contactID, userID]
+    );
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Emergency contact not found.' });
+    }
+    res.json({ message: 'Emergency contact deleted.' });
+  } catch (err) {
+    console.error('DELETE EMERGENCY CONTACT ERROR:', err);
+    if (err.code === 'ER_NO_SUCH_TABLE') {
+      return res.status(503).json({
+        message: 'Run database/emergency_contact_migration.sql to set up emergency contacts.'
+      });
+    }
+    res.status(500).json({ message: 'Failed to delete emergency contact.' });
+  }
+});
+
 // Mark one of the driver's own vehicles as active.
 app.put('/users/:userID/vehicles/:vehicleID/active', async (req, res) => {
   const userID = Number(req.params.userID);
@@ -674,6 +926,13 @@ app.delete('/users/:userID', async (req, res) => {
   }
 });
 
-app.listen(3000, '0.0.0.0', () => {
-  console.log('Server running on port 3000');
+const port = Number(process.env.PORT) || 3000;
+app.listen(port, '0.0.0.0', () => {
+  console.log(`Server running on port ${port}`);
+  pruneLocationHistory();
+  const locationHistoryCleanupTimer = setInterval(
+    pruneLocationHistory,
+    24 * 60 * 60 * 1000,
+  );
+  locationHistoryCleanupTimer.unref();
 });

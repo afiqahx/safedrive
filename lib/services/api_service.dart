@@ -1,8 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  static const String baseUrl = 'http://10.0.2.2:3000';
+  static const String _configuredBaseUrl =
+      String.fromEnvironment('API_BASE_URL');
+
+  static String get baseUrl {
+    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:3000';
+    }
+    return 'http://localhost:3000';
+  }
 
   // Test backend connection
   static Future<bool> testConnection() async {
@@ -94,6 +105,124 @@ class ApiService {
       'success': false,
       'message': data['message'] ?? 'Registration failed.',
     };
+  }
+
+  static Future<Map<String, dynamic>> addFamilyMember({
+    required int parentUserID,
+    required String username,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/family-circle/$parentUserID/members'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'username': username}),
+          )
+          .timeout(const Duration(seconds: 10));
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        return {
+          'success': false,
+          'message':
+              'The backend returned an unexpected response. Restart safedrive_backend and try again.',
+        };
+      }
+      final data = decoded;
+      return {
+        'success': response.statusCode == 201,
+        'message': data['message'] ?? 'Could not add family member.',
+      };
+    } on http.ClientException {
+      return {
+        'success': false,
+        'message':
+            'Cannot reach ${ApiService.baseUrl}. Make sure the backend is running.',
+      };
+    } on FormatException {
+      return {
+        'success': false,
+        'message':
+            'The backend route is missing. Restart safedrive_backend, then try again.',
+      };
+    } on TimeoutException {
+      return {
+        'success': false,
+        'message':
+            'The server did not respond. Check that it is running and try again.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message':
+            'The add-member request failed. Check the backend and database setup.',
+      };
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getFamilyMembers(
+    int parentUserID,
+  ) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/family-circle/$parentUserID/members'))
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return [];
+      final List<dynamic> rows = jsonDecode(response.body);
+      return rows.map((row) => Map<String, dynamic>.from(row)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<bool> updateLiveLocation({
+    required int userID,
+    required double latitude,
+    required double longitude,
+    required double speedKmh,
+    required String locationName,
+    String driverStatus = 'Attentive',
+    int? tripID,
+    bool isSharing = true,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/live-location'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'userID': userID,
+              'tripID': tripID,
+              'latitude': latitude,
+              'longitude': longitude,
+              'speedKmh': speedKmh,
+              'locationName': locationName,
+              'driverStatus': driverStatus,
+              'isSharing': isSharing,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> setLocationSharing({
+    required int userID,
+    required bool isSharing,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/live-location/$userID/sharing'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'isSharing': isSharing}),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
 // READ: GET ALL TRIPS FOR A USER
@@ -358,6 +487,82 @@ class ApiService {
         'message': data['message'] ?? 'Could not update active vehicle.',
       };
     } catch (e) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getEmergencyContacts(int userID) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/users/$userID/emergency-contacts'))
+          .timeout(const Duration(seconds: 15));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == 200,
+        'contacts': data['contacts'] ?? const [],
+        'message': data['message'] ?? 'Could not load emergency contacts.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Unable to connect to the server.',
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> saveEmergencyContact({
+    required int userID,
+    int? contactID,
+    required String name,
+    required String phone,
+    String? relationship,
+  }) async {
+    try {
+      final isUpdate = contactID != null;
+      final uri = Uri.parse(
+        '$baseUrl/users/$userID/emergency-contacts${isUpdate ? '/$contactID' : ''}',
+      );
+      final response = await (isUpdate
+              ? http.put(uri,
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'name': name,
+                    'phone': phone,
+                    'relationship': relationship,
+                  }))
+              : http.post(uri,
+                  headers: {'Content-Type': 'application/json'},
+                  body: jsonEncode({
+                    'name': name,
+                    'phone': phone,
+                    'relationship': relationship,
+                  })))
+          .timeout(const Duration(seconds: 10));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == (isUpdate ? 200 : 201),
+        'message': data['message'] ?? 'Could not save emergency contact.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteEmergencyContact({
+    required int userID,
+    required int contactID,
+  }) async {
+    try {
+      final response = await http
+          .delete(
+              Uri.parse('$baseUrl/users/$userID/emergency-contacts/$contactID'))
+          .timeout(const Duration(seconds: 10));
+      final data = Map<String, dynamic>.from(jsonDecode(response.body));
+      return {
+        'success': response.statusCode == 200,
+        'message': data['message'] ?? 'Could not delete emergency contact.',
+      };
+    } catch (_) {
       return {'success': false, 'message': 'Unable to connect to the server.'};
     }
   }

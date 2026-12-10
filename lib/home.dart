@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'rest_stop_suggestions.dart';
 import 'template.dart';
 
 class HomePage extends StatelessWidget {
@@ -12,6 +13,10 @@ class HomePage extends StatelessWidget {
         children: [
           // LIVE DETECTION FEED
           _buildDetectionCard(),
+
+          const SizedBox(height: 18),
+
+          const RestStopSuggestions(),
 
           const SizedBox(height: 18),
 
