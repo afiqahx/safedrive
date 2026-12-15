@@ -137,16 +137,15 @@ class _LoginPageState extends State<LoginPage> {
                   child: Column(
                     children: [
                       Container(
-                        height: 85,
-                        width: 85,
+                        height: 100,
+                        width: 100,
                         decoration: BoxDecoration(
-                          color: AppColors.navy,
                           borderRadius: BorderRadius.circular(25),
                         ),
-                        child: const Icon(
-                          Icons.time_to_leave_rounded,
-                          size: 48,
-                          color: Colors.white,
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'assets/images/BLINK-app-logo.png',
+                          fit: BoxFit.contain,
                         ),
                       ),
                       const SizedBox(height: 16),

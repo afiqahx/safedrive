@@ -30,19 +30,19 @@ class Template extends StatelessWidget {
         backgroundColor: Colors.white,
         elevation: 0,
         titleSpacing: 18,
-        title: const Row(
+        title: Row(
           children: [
-            CircleAvatar(
-              radius: 17,
-              backgroundColor: AppColors.blue,
-              child: Icon(
-                Icons.directions_car_rounded,
-                size: 19,
-                color: Colors.white,
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/images/BLINK-app-logo.png',
+                height: 38,
+                width: 38,
+                fit: BoxFit.contain,
               ),
             ),
-            SizedBox(width: 9),
-            Column(
+            const SizedBox(width: 9),
+            const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(

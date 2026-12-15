@@ -19,6 +19,17 @@ class _HistoryPageState extends State<HistoryPage> {
   List<Map<String, dynamic>> trips = [];
   bool isLoading = true;
 
+  String selectedDateFilter = 'All Dates';
+  DateTime? customDate;
+
+  final List<String> dateFilterOptions = [
+    'All Dates',
+    'Today',
+    'This Week',
+    'This Month',
+    'Custom Date',
+  ];
+
   DateTime? parseDatabaseDate(dynamic value) {
     if (value == null) return null;
 
@@ -29,6 +40,48 @@ class _HistoryPageState extends State<HistoryPage> {
     } catch (e) {
       return null;
     }
+  }
+
+  bool isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  List<Map<String, dynamic>> get filteredTrips {
+    final now = DateTime.now();
+
+    return trips.where((trip) {
+      final tripDate = parseDatabaseDate(trip['startTime']);
+
+      if (tripDate == null) return false;
+
+      switch (selectedDateFilter) {
+        case 'Today':
+          return isSameDay(tripDate, now);
+
+        case 'This Week':
+          final startOfWeek = DateTime(
+            now.year,
+            now.month,
+            now.day,
+          ).subtract(Duration(days: now.weekday - 1));
+
+          final endOfWeek = startOfWeek.add(
+            const Duration(days: 7),
+          );
+
+          return !tripDate.isBefore(startOfWeek) &&
+              tripDate.isBefore(endOfWeek);
+
+        case 'This Month':
+          return tripDate.year == now.year && tripDate.month == now.month;
+
+        case 'Custom Date':
+          return customDate != null && isSameDay(tripDate, customDate!);
+
+        default:
+          return true;
+      }
+    }).toList();
   }
 
   @override
@@ -79,7 +132,6 @@ class _HistoryPageState extends State<HistoryPage> {
   //duration format
   String formatDuration(dynamic value) {
     final seconds = int.tryParse(value?.toString() ?? '') ?? 0;
-
     final hours = seconds ~/ 3600;
     final minutes = (seconds % 3600) ~/ 60;
 
@@ -211,15 +263,11 @@ class _HistoryPageState extends State<HistoryPage> {
   //trip card widget
   Widget buildTripCard(Map<String, dynamic> trip) {
     final tripID = int.parse(trip['tripID'].toString());
-
     final tripTitle = trip['tripTitle']?.toString() ?? 'Trip #$tripID';
-
     final duration = formatDuration(
       trip['durationSeconds'],
     );
-
     final alerts = trip['totalAlerts'] ?? 0;
-
     final status = trip['tripStatus'] ?? 'Completed';
 
     return Card(
@@ -372,6 +420,63 @@ class _HistoryPageState extends State<HistoryPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildDateFilter() {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: SizedBox(
+        width: 155,
+        child: DropdownButtonFormField<String>(
+          value: selectedDateFilter,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Filter by date',
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 8,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          items: dateFilterOptions.map((String option) {
+            return DropdownMenuItem<String>(
+              value: option,
+              child: Text(
+                option,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+            );
+          }).toList(),
+          onChanged: (String? value) async {
+            if (value == null) return;
+
+            if (value == 'Custom Date') {
+              final pickedDate = await showDatePicker(
+                context: context,
+                initialDate: customDate ?? DateTime.now(),
+                firstDate: DateTime(2020),
+                lastDate: DateTime.now(),
+              );
+
+              if (pickedDate != null) {
+                setState(() {
+                  selectedDateFilter = value;
+                  customDate = pickedDate;
+                });
+              }
+            } else {
+              setState(() {
+                selectedDateFilter = value;
+                customDate = null;
+              });
+            }
+          },
         ),
       ),
     );
@@ -566,15 +671,38 @@ class _HistoryPageState extends State<HistoryPage> {
                       const SizedBox(height: 20),
                       buildSummary(),
                       const SizedBox(height: 24),
-                      const Text(
-                        'Recent Trips',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ...trips.map(buildTripCard),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Recent Trips',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          buildDateFilter(),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${filteredTrips.length} trip(s) found',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (filteredTrips.isEmpty)
+                            const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(20),
+                                child: Text('No trips found for this date.'),
+                              ),
+                            )
+                          else
+                            ...filteredTrips.map(buildTripCard),
+                        ],
+                      )
                     ],
                   ),
       ),

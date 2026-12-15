@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mjpeg_view/mjpeg_view.dart';
+import 'services/api_service.dart';
 
 class CameraFeed extends StatefulWidget {
   const CameraFeed({super.key});
@@ -9,9 +10,9 @@ class CameraFeed extends StatefulWidget {
 }
 
 class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
-  static const String cameraUrl = 'http://10.0.2.2:5000/video_feed';
+  // Uses the camera URL configured in ApiService.
+  String get cameraUrl => '${ApiService.cameraBaseUrl}/video_feed';
 
-  // Changes whenever the video stream reconnects.
   int streamKey = 0;
 
   @override

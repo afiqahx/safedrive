@@ -7,12 +7,31 @@ class ApiService {
   static const String _configuredBaseUrl =
       String.fromEnvironment('API_BASE_URL');
 
+  static const String _configuredCameraBaseUrl =
+      String.fromEnvironment('CAMERA_BASE_URL');
+
   static String get baseUrl {
-    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:3000';
+    if (_configuredBaseUrl.isNotEmpty) {
+      return _configuredBaseUrl;
     }
-    return 'http://localhost:3000';
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:5000';
+    }
+
+    return 'http://localhost:5000';
+  }
+
+  static String get cameraBaseUrl {
+    if (_configuredCameraBaseUrl.isNotEmpty) {
+      return _configuredCameraBaseUrl;
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:5000';
+    }
+
+    return 'http://localhost:5000';
   }
 
   // Test backend connection
@@ -28,8 +47,6 @@ class ApiService {
       return false;
     }
   }
-
-  static const String cameraBaseUrl = 'http://10.0.2.2:5000';
 
   static Future<Map<String, dynamic>> getCameraStatus() async {
     final response = await http
@@ -306,7 +323,6 @@ class ApiService {
     }
   }
 
-// READ: GET VIDEO URL FOR A SPECIFIC TRIP
   // GET VIDEO FOR A SPECIFIC MICROSLEEP ALERT
   static Future<Map<String, dynamic>?> getAlertVideo(
     int alertID,
@@ -343,7 +359,6 @@ class ApiService {
   }
 
   // CREATE: ADD NEW TRIP
-  // Start a new ongoing monitoring session
   static Future<Map<String, dynamic>> createTrip({
     required int userID,
     String? startTime,

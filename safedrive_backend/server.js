@@ -971,7 +971,6 @@ app.put('/trips/:tripID/finish', (req, res) => {
   });
 });
 
-//video URL and start time for a specific trip
 // Get video for a specific microsleep alert
 app.get('/alerts/:alertID/video', (req, res) => {
     const alertID = Number(req.params.alertID);
