@@ -44,3 +44,5 @@ app.*.map.json
 
 node_modules/
 .env
+
+recordings/*.mp4
