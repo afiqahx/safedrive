@@ -30,9 +30,24 @@ class _HomePageState extends State<HomePage> {
   String _sessionState = 'idle';
   String _detectionStatus = 'NOT STARTED';
   String _eyeState = '--';
+  String _selectedCamera = 'raspberry_pi';
 
   bool _cameraOnline = false;
   bool _isPolling = false;
+
+  bool _cameraChecking = false;
+  bool _isStartingSession = false;
+  bool get _canStartSession =>
+      _cameraOnline && !_cameraChecking && !_isStartingSession;
+
+  @override
+  void initState() {
+    super.initState();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkCameraConnection();
+    });
+  }
 
   @override
   void dispose() {
@@ -41,18 +56,84 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
+  Future<void> _checkCameraConnection() async {
+    if (_cameraChecking) return;
+
+    setState(() {
+      _cameraChecking = true;
+      _cameraOnline = false;
+      _detectionStatus = 'CHECKING CAMERA...';
+    });
+
+    bool online = false;
+
+    try {
+      // Retry connection because phone camera
+      // needs time to initialize and send frames.
+      for (int attempt = 0; attempt < 8; attempt++) {
+        final data = await ApiService.getCameraStatus();
+
+        if (!mounted) return;
+
+        if (data['online'] == true) {
+          online = true;
+          break;
+        }
+
+        await Future.delayed(
+          const Duration(milliseconds: 500),
+        );
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _cameraOnline = online;
+        _cameraChecking = false;
+
+        _detectionStatus = online ? 'CAMERA READY' : 'CAMERA NOT CONNECTED';
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _cameraOnline = false;
+        _cameraChecking = false;
+        _detectionStatus = 'CONNECTION ERROR';
+      });
+    }
+  }
+
   // START A NEW MONITORING SESSION
   Future<void> _startSession() async {
+    if (!_canStartSession) {
+      _showMessage('Please connect your camera first.');
+      return;
+    }
+
+    setState(() {
+      _isStartingSession = true;
+    });
+
     try {
-      // Check whether Python camera API is online.
+      // Verify camera connection again before creating trip.
       final camera = await ApiService.getCameraStatus();
 
+      if (!mounted) return;
+
       if (camera['online'] != true) {
-        _showMessage('Camera is not connected.');
+        setState(() {
+          _cameraOnline = false;
+          _detectionStatus = 'CAMERA NOT CONNECTED';
+        });
+
+        _showMessage(
+          'Camera disconnected. Please reconnect your camera.',
+        );
         return;
       }
 
-      // Create a new trip in MySQL.
+      // Create new trip.
       final result = await ApiService.createTrip(
         userID: widget.userID,
       );
@@ -73,8 +154,8 @@ class _HomePageState extends State<HomePage> {
         _elapsedSeconds = 0;
         _sessionState = 'running';
         _detectionStatus = 'NORMAL';
-        _eyeState = '--';
         _cameraOnline = true;
+        _eyeState = '--';
       });
 
       _stopwatch
@@ -86,6 +167,12 @@ class _HomePageState extends State<HomePage> {
       _showMessage('Monitoring session started!');
     } catch (e) {
       _showMessage('Failed to start session: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isStartingSession = false;
+        });
+      }
     }
   }
 
@@ -173,6 +260,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _sessionState = 'paused';
         _detectionStatus = 'PAUSED';
+        _cameraOnline = false;
         _elapsedSeconds = _stopwatch.elapsed.inSeconds;
       });
 
@@ -193,6 +281,8 @@ class _HomePageState extends State<HomePage> {
 
       setState(() {
         _sessionState = 'running';
+        _detectionStatus = 'WAITING FOR PHONE CAMERA';
+        _cameraOnline = false;
       });
 
       _stopwatch.start();
@@ -222,6 +312,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _sessionState = 'completed';
         _detectionStatus = 'SESSION COMPLETED';
+        _cameraOnline = false;
         _elapsedSeconds = _stopwatch.elapsed.inSeconds;
         _tripID = null;
       });
@@ -230,10 +321,10 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       _showMessage('Failed to stop session: $e');
 
-      // Keep the session available so the user can retry.
       if (mounted) {
         setState(() {
           _sessionState = 'paused';
+          _cameraOnline = false;
         });
       }
     }
@@ -291,6 +382,106 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildCameraSelector() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0F3F8),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: const Color(0xFFD5DDE8),
+        ),
+      ),
+      child: Row(
+        children: [
+          _cameraOption(
+            title: 'Rpi Camera',
+            icon: Icons.memory,
+            value: 'raspberry_pi',
+          ),
+          _cameraOption(
+            title: 'Phone Camera',
+            icon: Icons.phone_android,
+            value: 'phone',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cameraOption({
+    required String title,
+    required IconData icon,
+    required String value,
+  }) {
+    final isSelected = _selectedCamera == value;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () async {
+          if (_sessionState == 'running' ||
+              _cameraChecking ||
+              _selectedCamera == value) {
+            return;
+          }
+
+          setState(() {
+            _selectedCamera = value;
+            _cameraOnline = false;
+            _eyeState = '--';
+            _detectionStatus = 'CHECKING CAMERA...';
+          });
+
+          _showMessage(
+            value == 'phone'
+                ? 'Checking Phone Camera...'
+                : 'Checking Raspberry Pi Camera...',
+          );
+
+          await _checkCameraConnection();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(
+            vertical: 12,
+            horizontal: 5,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFFE0EBFF) : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: isSelected
+                ? Border.all(
+                    color: const Color(0xFF9BB9ED),
+                  )
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: isSelected ? AppColors.blue : AppColors.navy,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                    color: isSelected ? AppColors.blue : AppColors.navy,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // LIVE DETECTION CARD - EXISTING CAMERA FEED
   Widget _buildDetectionCard() {
     return Container(
@@ -333,7 +524,13 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 18),
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
-            child: const CameraFeed(),
+            child: _buildCameraSelector(),
+          ),
+          const SizedBox(height: 18),
+          CameraFeed(
+            key: const ValueKey('camera_feed'),
+            isMonitoring: _sessionState == 'running',
+            cameraType: _selectedCamera,
           ),
           const SizedBox(height: 18),
           const Divider(height: 1, color: Color(0xFFEDF0F4)),
@@ -495,7 +692,11 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               Text(
-                _cameraOnline ? 'Connected' : 'Not connected',
+                _cameraChecking
+                    ? 'Checking...'
+                    : _cameraOnline
+                        ? 'Connected'
+                        : 'Not connected',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -548,11 +749,30 @@ class _HomePageState extends State<HomePage> {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: _startSession,
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start Session'),
+                onPressed: _canStartSession ? _startSession : null,
+                icon: _cameraChecking
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.play_arrow),
+                label: Text(
+                  _cameraChecking
+                      ? 'Checking Camera...'
+                      : _isStartingSession
+                          ? 'Starting...'
+                          : _cameraOnline
+                              ? 'Start Session'
+                              : 'Camera Not Connected',
+                ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.blue,
+                  disabledBackgroundColor: const Color(0xFFD5DCE5),
+                  disabledForegroundColor: Colors.white,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(

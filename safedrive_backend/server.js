@@ -81,13 +81,17 @@ app.get('/health', (req, res) => {
 });
 
 app.get('/camera/session', (req, res) => {
+
+  const isMonitoring = cameraSession.state === 'RUNNING';
+
   res.json({
     tripID: cameraSession.tripID,
     userID: cameraSession.userID,
     state: cameraSession.state,
-    isMonitoring: cameraSession.state === 'RUNNING',
-    cameraShouldRun: true
+    isMonitoring: isMonitoring,
+    cameraShouldRun: isMonitoring
   });
+
 });
 
 // Get all registered drivers

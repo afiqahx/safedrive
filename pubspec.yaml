@@ -39,7 +39,7 @@ dependencies:
   font_awesome_flutter: ^10.9.0
   cloud_firestore: ^6.3.0
   pdf: ^3.11.3
-  http: ^1.6.0
+  http: ^1.7.0
   printing: ^5.14.3
   shared_preferences: ^2.3.5
   geolocator: ^13.0.4
@@ -48,6 +48,8 @@ dependencies:
   url_launcher: ^6.3.3
   mjpeg_view: ^1.0.1
   video_player: ^2.14.1
+  camera: ^0.12.2
+  image: ^4.14.0
 
 dependency_overrides:
   archive: ^4.4.0

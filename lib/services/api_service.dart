@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'dart:typed_data';
 
 class ApiService {
   static const String _configuredBaseUrl =
@@ -32,6 +33,26 @@ class ApiService {
     }
 
     return 'http://localhost:5000';
+  }
+
+  // Send a JPEG frame from the phone camera to Python.
+  static Future<bool> sendPhoneFrame(Uint8List jpegBytes) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$cameraBaseUrl/phone/frame'),
+            headers: {
+              'Content-Type': 'image/jpeg',
+            },
+            body: jpegBytes,
+          )
+          .timeout(const Duration(seconds: 3));
+
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('PHONE CAMERA FRAME ERROR: $e');
+      return false;
+    }
   }
 
   // Test backend connection

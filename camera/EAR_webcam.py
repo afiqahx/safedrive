@@ -7,8 +7,8 @@ import requests
 import os
 from collections import deque
 from scipy.spatial import distance
-from flask import Flask, Response, jsonify
-
+from flask import Flask, Response, jsonify, request
+from queue import Queue, Empty, Full
 
 # ==========================================
 # 1. CONFIGURATION
@@ -66,8 +66,8 @@ options = FaceLandmarkerOptions(
 app = Flask(__name__)
 
 latest_frame = None
-
 lock = threading.Lock()
+phone_frame_queue = Queue(maxsize=1)
 
 NODE_API_URL = "http://localhost:3000"
 
@@ -264,25 +264,14 @@ def camera_loop():
     global camera_status
     global alert_count
 
-    camera = cv2.VideoCapture(0)
+    print("Waiting for phone camera frames...")
 
-    camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-    camera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-    camera.set(cv2.CAP_PROP_FPS, 15)
-
-    if not camera.isOpened():
-
-        print("ERROR: Cannot access camera.")
-
-        with lock:
-            camera_status.update({
-                "online": False,
-                "status": "CAMERA ERROR"
-            })
-
-        return
-
-    print("Camera connected successfully.")
+    with lock:
+        camera_status.update({
+            "online": False,
+            "status": "WAITING FOR PHONE",
+            "eye_state": "UNKNOWN"
+        })
 
     eye_closed_start = None
     previous_status = "NORMAL"
@@ -342,11 +331,17 @@ def camera_loop():
                     with lock:
                         camera_status["alert_count"] = 0
 
-                ok, frame = camera.read()
+                try:
 
-                if not ok:
-                    print("ERROR: Cannot read camera frame.")
-                    break
+                    frame = phone_frame_queue.get(timeout=1)
+
+                except Empty:
+
+                    with lock:
+                        camera_status["online"] = False
+                        camera_status["status"] = "WAITING FOR PHONE"
+
+                    continue
 
                 # Mirror webcam image
                 frame = cv2.flip(frame, 1)
@@ -707,8 +702,6 @@ def camera_loop():
 
     finally:
 
-        camera.release()
-
         with lock:
             camera_status["online"] = False
 
@@ -774,6 +767,76 @@ def video_feed():
         }
     )
 
+# ==========================================
+# PHONE CAMERA FRAME RECEIVER
+# ==========================================
+
+@app.route("/phone/frame", methods=["POST"])
+def receive_phone_frame():
+
+    try:
+        # Receive JPEG bytes from Flutter.
+        frame_bytes = request.get_data()
+
+        if not frame_bytes:
+            return jsonify({
+                "success": False,
+                "message": "No image received"
+            }), 400
+
+        # Decode JPEG into OpenCV BGR frame.
+        image_array = np.frombuffer(
+            frame_bytes,
+            dtype=np.uint8
+        )
+
+        frame = cv2.imdecode(
+            image_array,
+            cv2.IMREAD_COLOR
+        )
+
+        if frame is None:
+            return jsonify({
+                "success": False,
+                "message": "Invalid image"
+            }), 400
+
+        # Resize oversized frames if necessary.
+        height, width = frame.shape[:2]
+
+        if width > 640:
+            new_height = int(height * 640 / width)
+
+            frame = cv2.resize(
+                frame,
+                (640, new_height)
+            )
+
+        # Replace an older queued frame if necessary.
+        try:
+            phone_frame_queue.put_nowait(frame)
+
+        except Full:
+            try:
+                phone_frame_queue.get_nowait()
+            except Empty:
+                pass
+
+            phone_frame_queue.put_nowait(frame)
+
+        return jsonify({
+            "success": True,
+            "message": "Phone frame received"
+        }), 200
+
+    except Exception as error:
+
+        print("Phone frame error:", error)
+
+        return jsonify({
+            "success": False,
+            "message": str(error)
+        }), 500
 
 # ==========================================
 # 8. CAMERA STATUS API
