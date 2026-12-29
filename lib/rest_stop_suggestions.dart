@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'template.dart';
@@ -297,6 +299,28 @@ out center tags;
             )
           else ...[
             const SizedBox(height: 8),
+            const Text(
+              'R&R LOCATIONS',
+              style: TextStyle(
+                color: AppColors.grey,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _mapView(),
+            const SizedBox(height: 14),
+            const Text(
+              'NEAREST STOPS',
+              style: TextStyle(
+                color: AppColors.grey,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
             for (var index = 0; index < _stops.length; index++) ...[
               if (index > 0) const SizedBox(height: 9),
               _stopTile(_stops[index]),
@@ -324,6 +348,89 @@ out center tags;
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _mapView() {
+    final position = _position!;
+    final currentPoint = LatLng(position.latitude, position.longitude);
+    final points = [
+      currentPoint,
+      for (final stop in _stops) LatLng(stop.latitude, stop.longitude),
+    ];
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        height: 225,
+        child: Stack(
+          children: [
+            FlutterMap(
+              options: MapOptions(
+                initialCameraFit: CameraFit.coordinates(
+                  coordinates: points,
+                  padding: const EdgeInsets.all(38),
+                  maxZoom: 15,
+                ),
+                minZoom: 3,
+                maxZoom: 18,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.safedrive',
+                  maxNativeZoom: 19,
+                ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: currentPoint,
+                      width: 44,
+                      height: 52,
+                      alignment: Alignment.bottomCenter,
+                      child: const Icon(
+                        Icons.my_location,
+                        color: AppColors.blue,
+                        size: 34,
+                      ),
+                    ),
+                    for (final stop in _stops)
+                      Marker(
+                        point: LatLng(stop.latitude, stop.longitude),
+                        width: 44,
+                        height: 52,
+                        alignment: Alignment.bottomCenter,
+                        child: GestureDetector(
+                          onTap: () => _showStopDetails(stop),
+                          child: const Icon(
+                            Icons.location_on,
+                            color: Color(0xFFE58A12),
+                            size: 42,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: Material(
+                color: Colors.white.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(5),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                  child: Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(fontSize: 8, color: AppColors.navy),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

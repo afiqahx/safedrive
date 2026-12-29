@@ -69,6 +69,54 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> requestPasswordReset({
+    required String email,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/password-reset/request'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 200,
+        'message': data['message'] ?? 'Could not request a reset code.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> confirmPasswordReset({
+    required String email,
+    required String code,
+    required String password,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/password-reset/confirm'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(response.body);
+      return {
+        'success': response.statusCode == 200,
+        'message': data['message'] ?? 'Could not reset the password.',
+      };
+    } catch (_) {
+      return {'success': false, 'message': 'Unable to connect to the server.'};
+    }
+  }
+
   static Future<Map<String, dynamic>> register({
     required String username,
     required String email,

@@ -1,4 +1,6 @@
 const express = require('express');
+const crypto = require('crypto');
+const { promisify } = require('util');
 const cors = require('cors');
 const db = require('./db');
 const LOCATION_HISTORY_SAMPLE_MINUTES = 5;
@@ -6,6 +8,31 @@ const LOCATION_HISTORY_RETENTION_DAYS = 30;
 
 const app = express();
 const dbAsync = db.promise();
+const scryptAsync = promisify(crypto.scrypt);
+const PASSWORD_HASH_PREFIX = 'scrypt$';
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derivedKey = await scryptAsync(password, salt, 64);
+  return `${PASSWORD_HASH_PREFIX}${salt.toString('hex')}$${derivedKey.toString('hex')}`;
+}
+
+async function verifyPassword(storedPassword, providedPassword) {
+  if (!storedPassword.startsWith(PASSWORD_HASH_PREFIX)) {
+    return storedPassword === providedPassword;
+  }
+
+  const [, saltHex, keyHex] = storedPassword.split('$');
+  if (!saltHex || !keyHex) return false;
+  const expectedKey = Buffer.from(keyHex, 'hex');
+  const actualKey = Buffer.from(
+    await scryptAsync(providedPassword, Buffer.from(saltHex, 'hex'), expectedKey.length)
+  );
+  return actualKey.length === expectedKey.length && crypto.timingSafeEqual(actualKey, expectedKey);
+}
+
+function resetCodeHash(code) {
+  return crypto.createHash('sha256').update(code).digest('hex');
+}
 
 app.use(cors());
 app.use(express.json());
@@ -170,7 +197,7 @@ function pruneLocationHistory() {
 }
 
 // Sign Up / register a new user
-app.post('/register', (req, res) => {
+app.post('/register', async (req, res) => {
   const {
     username,
     email,
@@ -201,6 +228,13 @@ app.post('/register', (req, res) => {
     });
   }
 
+  let passwordHash;
+  try {
+    passwordHash = await hashPassword(password);
+  } catch (err) {
+    console.error('PASSWORD HASH ERROR:', err);
+    return res.status(500).json({ message: 'Could not register user.' });
+  }
   const checkEmailSql = `
     SELECT userID FROM user WHERE email = ?
   `;
@@ -228,7 +262,7 @@ app.post('/register', (req, res) => {
       username.trim(),
       email.trim().toLowerCase(),
       phone.trim(),
-      password,
+      passwordHash,
       'user'
     ];
 
@@ -273,52 +307,130 @@ app.post('/register', (req, res) => {
   });
 });
 
-// Login  
-app.post('/login', (req, res) => {
-  const { email, password } = req.body;
+// Login
+app.post('/login', async (req, res) => {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const { password } = req.body;
 
   if (!email || !password) {
-    return res.status(400).json({
-      message: 'Email and password are required.'
-    });
+    return res.status(400).json({ message: 'Email and password are required.' });
   }
 
-  const sql = `
-    SELECT userID, username, email, phone, password, role
-    FROM user
-    WHERE email = ?
-  `;
-
-  db.query(sql, [email], (err, results) => {
-    if (err) {
-      return res.status(500).json({
-        message: 'Database error.'
-      });
+  try {
+    const [users] = await dbAsync.execute(
+      `SELECT userID, username, email, phone, password, role FROM user WHERE email = ?`,
+      [email]
+    );
+    if (users.length === 0 || !(await verifyPassword(users[0].password, password))) {
+      return res.status(401).json({ message: 'Incorrect email or password.' });
     }
 
-    if (results.length === 0) {
-      return res.status(401).json({
-        message: 'No account found with this email.'
-      });
+    const user = users[0];
+    if (!user.password.startsWith(PASSWORD_HASH_PREFIX)) {
+      const upgradedHash = await hashPassword(password);
+      await dbAsync.execute('UPDATE user SET password = ? WHERE userID = ?', [upgradedHash, user.userID]);
     }
-
-    const user = results[0];
-
-    if (user.password !== password) {
-      return res.status(401).json({
-        message: 'Incorrect email or password.'
-      });
-    }
-
     delete user.password;
-
-    res.json({
-      message: 'Login successful!',
-      user: user
-    });
-  });
+    res.json({ message: 'Login successful!', user });
+  } catch (err) {
+    console.error('LOGIN ERROR:', err);
+    res.status(500).json({ message: 'Database error.' });
+  }
 });
 
+// Request a short-lived local demo code. The response does not reveal whether an account exists.
+app.post('/password-reset/request', async (req, res) => {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email) return res.status(400).json({ message: 'Enter your email address.' });
+  const devResetMode = process.env.PASSWORD_RESET_DEV_MODE === 'true';
+  if (!devResetMode) {
+    return res.status(503).json({ message: 'Local demo password reset is not enabled.' });
+  }
+
+  const genericMessage = 'If an account exists, the reset code is printed in the backend terminal.';
+  try {
+    const [users] = await dbAsync.execute('SELECT userID FROM user WHERE email = ? LIMIT 1', [email]);
+    if (users.length === 0) return res.json({ message: genericMessage });
+    const userID = users[0].userID;
+
+    const [recentCodes] = await dbAsync.execute(
+      'SELECT resetID FROM password_reset_code WHERE userID = ? AND createdAt >= DATE_SUB(NOW(), INTERVAL 60 SECOND) LIMIT 1',
+      [userID]
+    );
+    if (recentCodes.length > 0) return res.json({ message: genericMessage });
+
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+    const codeHash = resetCodeHash(code);
+    await dbAsync.execute(
+      'UPDATE password_reset_code SET usedAt = NOW() WHERE userID = ? AND usedAt IS NULL',
+      [userID]
+    );
+    await dbAsync.execute(
+      'INSERT INTO password_reset_code (userID, codeHash, expiresAt) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))',
+      [userID, codeHash]
+    );
+
+    console.log(`[DEV ONLY] Password reset code for ${email}: ${code}`);
+    res.json({ message: genericMessage });
+  } catch (err) {
+    console.error('PASSWORD RESET REQUEST ERROR:', err);
+    res.status(500).json({ message: 'Could not request a password reset. Try again later.' });
+  }
+});
+
+// Verify the one-time code and replace the account password.
+app.post('/password-reset/confirm', async (req, res) => {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  if (!email || !/^\d{6}$/.test(code) || password.length < 6) {
+    return res.status(400).json({ message: 'Enter a valid code and a password of at least 6 characters.' });
+  }
+
+  try {
+    const [users] = await dbAsync.execute('SELECT userID FROM user WHERE email = ? LIMIT 1', [email]);
+    if (users.length === 0) {
+      return res.status(400).json({ message: 'Invalid or expired reset code. Request a new one and try again.' });
+    }
+
+    const userID = users[0].userID;
+    await dbAsync.beginTransaction();
+    const [codes] = await dbAsync.execute(
+      'SELECT resetID, codeHash, attemptCount FROM password_reset_code WHERE userID = ? AND usedAt IS NULL AND expiresAt > NOW() ORDER BY resetID DESC LIMIT 1 FOR UPDATE',
+      [userID]
+    );
+    if (codes.length === 0 || Number(codes[0].attemptCount) >= 5) {
+      await dbAsync.rollback();
+      return res.status(400).json({ message: 'Invalid or expired reset code. Request a new one and try again.' });
+    }
+
+    const reset = codes[0];
+    const providedHash = resetCodeHash(code);
+    const matches = crypto.timingSafeEqual(Buffer.from(reset.codeHash), Buffer.from(providedHash));
+    if (!matches) {
+      const attempts = Number(reset.attemptCount) + 1;
+      await dbAsync.execute(
+        'UPDATE password_reset_code SET attemptCount = ?, usedAt = IF(? >= 5, NOW(), usedAt) WHERE resetID = ?',
+        [attempts, attempts, reset.resetID]
+      );
+      await dbAsync.commit();
+      return res.status(400).json({ message: 'Invalid or expired reset code. Request a new one and try again.' });
+    }
+
+    const passwordHash = await hashPassword(password);
+    await dbAsync.execute('UPDATE user SET password = ? WHERE userID = ?', [passwordHash, userID]);
+    await dbAsync.execute(
+      'UPDATE password_reset_code SET usedAt = NOW() WHERE userID = ? AND usedAt IS NULL',
+      [userID]
+    );
+    await dbAsync.commit();
+    res.json({ message: 'Password updated. You can now log in with your new password.' });
+  } catch (err) {
+    try { await dbAsync.rollback(); } catch (_) {}
+    console.error('PASSWORD RESET CONFIRM ERROR:', err);
+    res.status(500).json({ message: 'Could not reset the password. Try again later.' });
+  }
+});
 // trip history page 
 // 1. Get all trips for a specific user
 app.get('/trips/:userID', (req, res) => {
@@ -910,7 +1022,7 @@ app.delete('/users/:userID', async (req, res) => {
     if (users.length === 0) {
       return res.status(404).json({ message: 'Account not found.' });
     }
-    if (users[0].password !== password) {
+    if (!(await verifyPassword(users[0].password, password))) {
       return res.status(401).json({ message: 'The password is incorrect.' });
     }
 

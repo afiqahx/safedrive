@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'services/api_service.dart';
+import 'forgot_password_page.dart';
 import 'signup.dart';
 import 'home.dart' show HomePage;
 import 'location_page.dart';
@@ -265,10 +266,16 @@ class _LoginPageState extends State<LoginPage> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {
-                      showMessage(
-                        'Password reset is not available yet.',
+                    onPressed: () async {
+                      final reset = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const ForgotPasswordPage(),
+                        ),
                       );
+                      if (reset == true) {
+                        showMessage('Password updated. You can log in now.');
+                      }
                     },
                     child: const Text(
                       'Forgot Password?',
