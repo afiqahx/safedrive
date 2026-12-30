@@ -309,7 +309,6 @@ function pruneLocationHistory() {
 }
 
 // Sign Up / register a new user
-// Sign Up / register a new user
 app.post('/register', (req, res) => {
     const {
         username,
@@ -529,6 +528,7 @@ app.get('/trips/:userID', (req, res) => {
       tripStatus,
       videoURL,
       videoStartTime,
+      camera_type,
       createdAt,
       updatedAt
     FROM trip_session
@@ -550,11 +550,19 @@ app.get('/trips/:userID', (req, res) => {
 
 //2. Create a new trip record
 app.post('/trips', (req, res) => {
-  const { userID } = req.body;
+  const { userID, cameraType } = req.body;
+  const camera_type = cameraType;
 
   if (!Number.isInteger(Number(userID)) || Number(userID) < 1) {
     return res.status(400).json({
       message: 'A valid userID is required.'
+    });
+  }
+  const validCameraTypes = ['RPI', 'PHONE'];
+
+  if (!validCameraTypes.includes(camera_type)) {
+    return res.status(400).json({
+      message: 'Invalid camera type. Use RPI or PHONE.'
     });
   }
 
@@ -589,13 +597,13 @@ app.post('/trips', (req, res) => {
     const insertSql = `
   INSERT INTO trip_session
     (userID, vehicleID, startTime, endTime,
-     durationSeconds, totalAlerts, tripStatus)
-  VALUES (?, ?, NOW(), NULL, 0, 0, 'Ongoing')
+     durationSeconds, totalAlerts, tripStatus, camera_type)
+  VALUES (?, ?, NOW(), NULL, 0, 0, 'Ongoing', ?)
 `;
 
 db.query(
   insertSql,
-  [Number(userID), vehicleID],
+  [Number(userID), vehicleID, cameraType],
       (insertErr, result) => {
         if (insertErr) {
           return res.status(500).json({
@@ -608,6 +616,7 @@ db.query(
         cameraSession = {
           tripID: result.insertId,
           userID: Number(userID),
+          cameraType: camera_type,
           state: 'RUNNING'
         };
 
@@ -615,6 +624,7 @@ db.query(
           message: 'Monitoring session started!',
           tripID: result.insertId,
           tripStatus: 'Ongoing',
+          cameraType: camera_type,
           cameraState: cameraSession.state
         });
       }

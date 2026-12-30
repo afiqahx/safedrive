@@ -70,19 +70,54 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getCameraStatus() async {
-    final response = await http
-        .get(Uri.parse('$cameraBaseUrl/status'))
-        .timeout(const Duration(seconds: 3));
+    final url = Uri.parse('$cameraBaseUrl/status');
 
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
+    try {
+      debugPrint('========== CAMERA STATUS API ==========');
+      debugPrint('CAMERA STATUS URL: $url');
+
+      final response = await http.get(url).timeout(const Duration(seconds: 5));
+
+      debugPrint('CAMERA HTTP STATUS: ${response.statusCode}');
+      debugPrint('CAMERA HTTP RESPONSE: ${response.body}');
+
+      if (response.statusCode != 200) {
+        throw Exception(
+          'Camera server returned HTTP ${response.statusCode}',
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is! Map) {
+        throw Exception('Invalid camera status response.');
+      }
+
+      final data = Map<String, dynamic>.from(decoded);
+
+      // Accept boolean or string online values.
+      final onlineValue = data['online'];
+
+      final bool online =
+          onlineValue == true || onlineValue.toString().toLowerCase() == 'true';
+
+      debugPrint('NORMALIZED CAMERA ONLINE: $online');
+      debugPrint('======================================');
+
+      return {
+        ...data,
+        'online': online,
+      };
+    } on TimeoutException {
+      debugPrint('CAMERA STATUS ERROR: Request timed out.');
+      rethrow;
+    } catch (e) {
+      debugPrint('CAMERA STATUS ERROR: $e');
+      rethrow;
     }
-
-    throw Exception('Failed to get camera status.');
   }
 
-  // Login using MySQL through Node.js API
-
+  // Login
   static Future<Map<String, dynamic>> login({
     required String email,
     required String password,
@@ -382,24 +417,58 @@ class ApiService {
   // CREATE: ADD NEW TRIP
   static Future<Map<String, dynamic>> createTrip({
     required int userID,
+    required String cameraType,
     String? startTime,
   }) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/trips'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'userID': userID,
-        if (startTime != null) 'startTime': startTime,
-      }),
-    );
+    try {
+      final url = Uri.parse('$baseUrl/trips');
 
-    final data = jsonDecode(response.body);
+      debugPrint('CREATE TRIP URL: $url');
 
-    if (response.statusCode == 201) {
-      return data;
+      final response = await http
+          .post(
+            url,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'userID': userID,
+              'cameraType': cameraType,
+              if (startTime != null) 'startTime': startTime,
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+
+      debugPrint('CREATE TRIP STATUS: ${response.statusCode}');
+      debugPrint('CREATE TRIP RESPONSE: ${response.body}');
+
+      // Check whether the response is JSON.
+      final contentType = response.headers['content-type'] ?? '';
+
+      if (!contentType.contains('application/json')) {
+        throw Exception(
+          'Backend returned HTML/non-JSON response '
+          '(HTTP ${response.statusCode}). Check POST /trips in server.js.',
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+
+      if (decoded is! Map<String, dynamic>) {
+        throw Exception('Invalid response format from backend.');
+      }
+
+      if (response.statusCode == 201) {
+        return decoded;
+      }
+
+      throw Exception(
+        decoded['message'] ?? 'Failed to start monitoring.',
+      );
+    } on TimeoutException {
+      throw Exception('Backend request timed out. Check your connection.');
+    } catch (e) {
+      debugPrint('CREATE TRIP ERROR: $e');
+      rethrow;
     }
-
-    throw Exception(data['message'] ?? 'Failed to start monitoring.');
   }
 
   // Save eye-state detection

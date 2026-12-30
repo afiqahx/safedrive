@@ -21,6 +21,12 @@ class _HistoryPageState extends State<HistoryPage> {
 
   String selectedDateFilter = 'All Dates';
   DateTime? customDate;
+  String selectedCameraFilter = 'All Cameras';
+  final List<String> cameraFilterOptions = [
+    'All Cameras',
+    'RPi Cam',
+    'Phone Cam',
+  ];
 
   final List<String> dateFilterOptions = [
     'All Dates',
@@ -46,6 +52,22 @@ class _HistoryPageState extends State<HistoryPage> {
     return a.year == b.year && a.month == b.month && a.day == b.day;
   }
 
+  String getCameraType(Map<String, dynamic> trip) {
+    final source = (trip['cameraType'] ?? trip['cameraSource'] ?? '')
+        .toString()
+        .toLowerCase();
+
+    if (source.contains('rpi') || source.contains('raspberry')) {
+      return 'RPi Cam';
+    }
+
+    if (source.contains('phone') || source.contains('mobile')) {
+      return 'Phone Cam';
+    }
+
+    return 'Unknown';
+  }
+
   List<Map<String, dynamic>> get filteredTrips {
     final now = DateTime.now();
 
@@ -54,9 +76,13 @@ class _HistoryPageState extends State<HistoryPage> {
 
       if (tripDate == null) return false;
 
+      // DATE FILTER
+      bool dateMatches = true;
+
       switch (selectedDateFilter) {
         case 'Today':
-          return isSameDay(tripDate, now);
+          dateMatches = isSameDay(tripDate, now);
+          break;
 
         case 'This Week':
           final startOfWeek = DateTime(
@@ -69,18 +95,27 @@ class _HistoryPageState extends State<HistoryPage> {
             const Duration(days: 7),
           );
 
-          return !tripDate.isBefore(startOfWeek) &&
-              tripDate.isBefore(endOfWeek);
+          dateMatches =
+              !tripDate.isBefore(startOfWeek) && tripDate.isBefore(endOfWeek);
+          break;
 
         case 'This Month':
-          return tripDate.year == now.year && tripDate.month == now.month;
+          dateMatches =
+              tripDate.year == now.year && tripDate.month == now.month;
+          break;
 
         case 'Custom Date':
-          return customDate != null && isSameDay(tripDate, customDate!);
-
-        default:
-          return true;
+          dateMatches = customDate != null && isSameDay(tripDate, customDate!);
+          break;
       }
+
+      // CAMERA FILTER
+      final camera = getCameraType(trip);
+
+      final cameraMatches = selectedCameraFilter == 'All Cameras' ||
+          camera == selectedCameraFilter;
+
+      return dateMatches && cameraMatches;
     }).toList();
   }
 
@@ -184,7 +219,6 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
-  ///edit trip
   // EDIT TRIP TITLE
   Future<void> editTrip(Map<String, dynamic> trip) async {
     final tripID = int.parse(trip['tripID'].toString());
@@ -330,6 +364,8 @@ class _HistoryPageState extends State<HistoryPage> {
                             fontSize: 12,
                           ),
                         ),
+                        const SizedBox(height: 6),
+                        buildCameraBadge(trip),
                       ],
                     ),
                   ),
@@ -426,58 +462,150 @@ class _HistoryPageState extends State<HistoryPage> {
   }
 
   Widget buildDateFilter() {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: SizedBox(
-        width: 155,
-        child: DropdownButtonFormField<String>(
-          value: selectedDateFilter,
-          isExpanded: true,
-          decoration: InputDecoration(
-            labelText: 'Filter by date',
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
+    return SizedBox(
+      width: 165,
+      child: DropdownButtonFormField<String>(
+        value: selectedDateFilter,
+        isExpanded: true,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(
+            Icons.filter_list,
+            size: 20,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 10,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(
+              color: Colors.grey.shade400,
             ),
           ),
-          items: dateFilterOptions.map((String option) {
-            return DropdownMenuItem<String>(
-              value: option,
-              child: Text(
-                option,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13),
-              ),
-            );
-          }).toList(),
-          onChanged: (String? value) async {
-            if (value == null) return;
-
-            if (value == 'Custom Date') {
-              final pickedDate = await showDatePicker(
-                context: context,
-                initialDate: customDate ?? DateTime.now(),
-                firstDate: DateTime(2020),
-                lastDate: DateTime.now(),
-              );
-
-              if (pickedDate != null) {
-                setState(() {
-                  selectedDateFilter = value;
-                  customDate = pickedDate;
-                });
-              }
-            } else {
-              setState(() {
-                selectedDateFilter = value;
-                customDate = null;
-              });
-            }
-          },
         ),
+        items: dateFilterOptions.map((option) {
+          return DropdownMenuItem<String>(
+            value: option,
+            child: Text(
+              option,
+              style: const TextStyle(fontSize: 13),
+            ),
+          );
+        }).toList(),
+        onChanged: (value) async {
+          if (value == null) return;
+
+          if (value == 'Custom Date') {
+            final pickedDate = await showDatePicker(
+              context: context,
+              initialDate: customDate ?? DateTime.now(),
+              firstDate: DateTime(2020),
+              lastDate: DateTime.now(),
+            );
+
+            if (pickedDate == null) return;
+
+            setState(() {
+              selectedDateFilter = value;
+              customDate = pickedDate;
+            });
+          } else {
+            setState(() {
+              selectedDateFilter = value;
+              customDate = null;
+            });
+          }
+        },
+      ),
+    );
+  }
+
+  Widget buildCameraFilter() {
+    return Wrap(
+      spacing: 8,
+      children: cameraFilterOptions.map((option) {
+        final isSelected = selectedCameraFilter == option;
+
+        Color selectedColor;
+
+        switch (option) {
+          case 'RPi Cam':
+            selectedColor = Colors.deepPurple;
+            break;
+
+          case 'Phone Cam':
+            selectedColor = Colors.green;
+            break;
+
+          default:
+            selectedColor = AppColors.blue;
+        }
+
+        return ChoiceChip(
+          label: Text(option),
+          selected: isSelected,
+          selectedColor: selectedColor,
+          backgroundColor: Colors.white,
+          labelStyle: TextStyle(
+            color: isSelected ? Colors.white : selectedColor,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+          side: BorderSide(
+            color: selectedColor,
+          ),
+          onSelected: (_) {
+            setState(() {
+              selectedCameraFilter = option;
+            });
+          },
+        );
+      }).toList(),
+    );
+  }
+
+  Widget buildCameraBadge(Map<String, dynamic> trip) {
+    final camera = getCameraType(trip);
+
+    final isRpi = camera == 'RPi Cam';
+    final isPhone = camera == 'Phone Cam';
+
+    final color = isRpi
+        ? Colors.deepPurple
+        : isPhone
+            ? Colors.green
+            : Colors.grey;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isRpi ? Icons.videocam : Icons.phone_android,
+            size: 13,
+            color: color,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            camera,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -682,8 +810,13 @@ class _HistoryPageState extends State<HistoryPage> {
                             ),
                           ),
                           const SizedBox(height: 12),
+                          // DATE FILTER
                           buildDateFilter(),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 12),
+                          // CAMERA FILTER
+                          buildCameraFilter(),
+
+                          const SizedBox(height: 12),
                           Text(
                             '${filteredTrips.length} trip(s) found',
                             style: const TextStyle(
@@ -794,15 +927,8 @@ class _TripDetailPageState extends State<TripDetailPage> {
   //alert card
   Widget buildAlertCard(Map<String, dynamic> alert) {
     final level = alert['drowsinessLevel']?.toString() ?? 'Unknown';
-
     final alertType = alert['alertType']?.toString() ?? 'Alert';
-
     final eyeState = alert['eyeState']?.toString() ?? 'Not available';
-
-    final confidence = alert['confidence'];
-
-    final closureDuration = alert['closureDuration'];
-
     final alertID = alert['alertID'];
 
     return Card(
@@ -872,14 +998,6 @@ class _TripDetailPageState extends State<TripDetailPage> {
               _detailRow(
                 'Eye State',
                 eyeState,
-              ),
-              _detailRow(
-                'Confidence',
-                confidence == null ? 'Not available' : '$confidence',
-              ),
-              _detailRow(
-                'Closure Duration',
-                formatDuration(closureDuration),
               ),
               const SizedBox(height: 10),
               Row(
@@ -1299,22 +1417,6 @@ class _AlertVideoPageState extends State<AlertVideoPage> {
           _videoDetail(
             'Alert Time',
             formatDateTime(alert['alertTime']),
-          ),
-          _videoDetail(
-            'Video Offset',
-            getVideoOffset(),
-          ),
-          _videoDetail(
-            'Eye State',
-            alert['eyeState']?.toString() ?? 'Unknown',
-          ),
-          _videoDetail(
-            'Confidence',
-            alert['confidence']?.toString() ?? 'Not available',
-          ),
-          _videoDetail(
-            'Closure Duration',
-            alert['closureDuration']?.toString() ?? 'Not available',
           ),
           const SizedBox(height: 20),
         ],

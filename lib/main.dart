@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'services/notification_service.dart';
 import 'services/api_service.dart';
 import 'signup.dart';
 import 'home.dart' show HomePage;
@@ -7,8 +8,9 @@ import 'history.dart' show HistoryPage;
 import 'report_page.dart' show ReportPage;
 import 'profile_screen.dart' show ProfileScreen;
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NotificationService.initialize();
   runApp(const MyApp());
 }
 

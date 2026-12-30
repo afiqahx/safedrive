@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'services/notification_service.dart';
 import 'template.dart';
 import 'rest_stop_suggestions.dart';
 import 'camera_feed.dart';
@@ -31,14 +32,21 @@ class _HomePageState extends State<HomePage> {
   String _detectionStatus = 'NOT STARTED';
   String _eyeState = '--';
   String _selectedCamera = 'raspberry_pi';
+  String _lastNotifiedStatus = 'NORMAL';
 
   bool _cameraOnline = false;
   bool _isPolling = false;
 
   bool _cameraChecking = false;
   bool _isStartingSession = false;
-  bool get _canStartSession =>
-      _cameraOnline && !_cameraChecking && !_isStartingSession;
+  bool get _canStartSession {
+    return _cameraOnline &&
+        !_cameraChecking &&
+        !_isStartingSession &&
+        (_sessionState == 'idle' || _sessionState == 'completed');
+  }
+
+  int get userID => widget.userID;
 
   @override
   void initState() {
@@ -57,50 +65,81 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _checkCameraConnection() async {
-    if (_cameraChecking) return;
+    if (_cameraChecking || !mounted) return;
 
     setState(() {
       _cameraChecking = true;
       _cameraOnline = false;
-      _detectionStatus = 'CHECKING CAMERA...';
+
+      if (_sessionState != 'completed') {
+        _detectionStatus = 'CHECKING CAMERA...';
+      }
     });
 
     bool online = false;
+    String errorMessage = '';
 
     try {
-      // Retry connection because phone camera
-      // needs time to initialize and send frames.
+      // Retry camera connection up to 8 times.
       for (int attempt = 0; attempt < 8; attempt++) {
-        final data = await ApiService.getCameraStatus();
-
         if (!mounted) return;
 
-        if (data['online'] == true) {
-          online = true;
-          break;
+        try {
+          final data = await ApiService.getCameraStatus().timeout(
+            const Duration(seconds: 5),
+          );
+
+          debugPrint('========== CAMERA CONNECTION CHECK ==========');
+          debugPrint('ATTEMPT: ${attempt + 1}/8');
+          debugPrint('CAMERA TYPE: $_selectedCamera');
+          debugPrint('CAMERA RESPONSE: $data');
+          debugPrint('ONLINE VALUE: ${data['online']}');
+          debugPrint('IS CHECKING: $_cameraChecking');
+          debugPrint('IS STARTING: $_isStartingSession');
+          debugPrint('==============================================');
+
+          if (!mounted) return;
+
+          // Confirm camera connection.
+          if (data['online'] == true) {
+            online = true;
+            break;
+          }
+        } catch (e) {
+          errorMessage = e.toString();
+          debugPrint(
+            'CAMERA CHECK ATTEMPT ${attempt + 1} FAILED: $e',
+          );
         }
 
-        await Future.delayed(
-          const Duration(milliseconds: 500),
-        );
+        // Wait before retrying.
+        if (attempt < 7) {
+          await Future.delayed(
+            const Duration(milliseconds: 500),
+          );
+        }
       }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cameraOnline = online;
+          _cameraChecking = false;
 
-      if (!mounted) return;
+          if (_sessionState != 'completed') {
+            _detectionStatus = online
+                ? 'CAMERA READY'
+                : errorMessage.isNotEmpty
+                    ? 'CONNECTION ERROR'
+                    : 'CAMERA NOT CONNECTED';
+          }
+        });
 
-      setState(() {
-        _cameraOnline = online;
-        _cameraChecking = false;
-
-        _detectionStatus = online ? 'CAMERA READY' : 'CAMERA NOT CONNECTED';
-      });
-    } catch (e) {
-      if (!mounted) return;
-
-      setState(() {
-        _cameraOnline = false;
-        _cameraChecking = false;
-        _detectionStatus = 'CONNECTION ERROR';
-      });
+        debugPrint('========== CAMERA CHECK RESULT ==========');
+        debugPrint('CAMERA ONLINE: $_cameraOnline');
+        debugPrint('CAMERA CHECKING: $_cameraChecking');
+        debugPrint('START BUTTON ENABLED: $_canStartSession');
+        debugPrint('=========================================');
+      }
     }
   }
 
@@ -135,7 +174,8 @@ class _HomePageState extends State<HomePage> {
 
       // Create new trip.
       final result = await ApiService.createTrip(
-        userID: widget.userID,
+        userID: userID,
+        cameraType: _selectedCamera == 'phone' ? 'PHONE' : 'RPI',
       );
 
       final newTripID = int.tryParse(
@@ -218,7 +258,42 @@ class _HomePageState extends State<HomePage> {
       final eyeState = (data['eye_state'] ?? '').toString().toUpperCase();
 
       final pythonStatus =
-          (data['status'] ?? 'NORMAL').toString().toUpperCase();
+          (data['status'] ?? 'NORMAL').toString().toUpperCase().trim();
+
+      debugPrint('========== BLINK NOTIFICATION DEBUG ==========');
+      debugPrint('CAMERA DATA: $data');
+      debugPrint('PYTHON STATUS: $pythonStatus');
+      debugPrint('LAST NOTIFIED: $_lastNotifiedStatus');
+      debugPrint('================================================');
+
+      // DETECT ALERT STATUS
+      final bool isMicrosleep = pythonStatus.contains('MICROSLEEP');
+
+      final bool isDrowsiness = pythonStatus.contains('DROWSINESS') ||
+          pythonStatus.contains('PROLONGED CLOSURE');
+
+      // SEND MICROSLEEP NOTIFICATION
+      if (online && isMicrosleep && _lastNotifiedStatus != 'MICROSLEEP') {
+        debugPrint('BLINK: MICROSLEEP NOTIFICATION TRIGGERED');
+
+        await NotificationService.showMicrosleepAlert();
+
+        _lastNotifiedStatus = 'MICROSLEEP';
+      }
+
+      // SEND DROWSINESS NOTIFICATION
+      else if (online && isDrowsiness && _lastNotifiedStatus != 'DROWSINESS') {
+        debugPrint('BLINK: DROWSINESS NOTIFICATION TRIGGERED');
+
+        await NotificationService.showDrowsinessAlert();
+
+        _lastNotifiedStatus = 'DROWSINESS';
+      }
+
+      // RESET WHEN DRIVER RETURNS TO NORMAL
+      else if (pythonStatus == 'NORMAL') {
+        _lastNotifiedStatus = 'NORMAL';
+      }
 
       final alertCount = int.tryParse(
             data['alert_count']?.toString() ?? '',
@@ -294,7 +369,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // STOP AND COMPLETE MONITORING
+// STOP AND COMPLETE MONITORING
   Future<void> _stopSession() async {
     if (_tripID == null) return;
 
@@ -318,6 +393,9 @@ class _HomePageState extends State<HomePage> {
       });
 
       _showMessage('Monitoring session completed!');
+
+      // Check camera connection again after completing the session.
+      await _checkCameraConnection();
     } catch (e) {
       _showMessage('Failed to stop session: $e');
 

@@ -492,57 +492,6 @@ def camera_loop():
                 # DRAW INFORMATION ON FRAME
                 # ==================================
 
-                cv2.putText(
-                    frame,
-                    f"Eye State: {eye_state}",
-                    (20, 35),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (0, 255, 0) if eye_state == "OPEN" else (0, 0, 255),
-                    2
-                )
-
-                cv2.putText(
-                    frame,
-                    f"EAR: {ear:.3f}",
-                    (20, 70),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (255, 255, 0),
-                    2
-                )
-
-                cv2.putText(
-                    frame,
-                    f"Closure: {closure_duration:.2f}s",
-                    (20, 105),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (255, 255, 0),
-                    2
-                )
-
-                cv2.putText(
-                    frame,
-                    f"Status: {status}",
-                    (20, 140),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (0, 0, 255) if status == "MICROSLEEP ALERT"
-                    else (0, 255, 0),
-                    2
-                )
-
-                cv2.putText(
-                    frame,
-                    f"FPS: {fps}",
-                    (20, 175),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (255, 255, 255),
-                    2
-                )
-
                 # ==================================
                 # SAVE EYE-STATE WHEN SESSION RUNNING
                 # ==================================

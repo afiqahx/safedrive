@@ -36,7 +36,13 @@ class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
 
   bool get _isPhoneCamera => widget.cameraType == 'phone';
 
-  String get cameraUrl => '${ApiService.cameraBaseUrl}/video_feed';
+  String get cameraUrl {
+    if (_isPhoneCamera) {
+      return '${ApiService.cameraBaseUrl}/video_feed';
+    }
+
+    return 'http://192.168.0.162:8000/video_feed';
+  }
 
   @override
   void initState() {
@@ -301,7 +307,7 @@ class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
         width: double.infinity,
         height: 200,
@@ -337,7 +343,7 @@ class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
     return MjpegView(
       key: ValueKey('phone_camera_$_streamKey'),
       uri: cameraUrl,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
       width: double.infinity,
       height: 200,
       loadingWidget: (context) => const Center(
@@ -362,7 +368,7 @@ class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
     return MjpegView(
       key: ValueKey('rpi_camera_$_streamKey'),
       uri: cameraUrl,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
       width: double.infinity,
       height: 200,
       loadingWidget: (context) => const Center(
