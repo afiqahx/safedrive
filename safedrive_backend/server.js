@@ -116,6 +116,25 @@ app.get('/family-circle/:parentUserID/members', (req, res) => {
   });
 });
 
+// Remove a member from this user's circle. Only the link is deleted, not the account.
+app.delete('/family-circle/:parentUserID/members/:memberUserID', (req, res) => {
+  const parentUserID = Number(req.params.parentUserID);
+  const memberUserID = Number(req.params.memberUserID);
+  if (!Number.isInteger(parentUserID) || parentUserID < 1 ||
+      !Number.isInteger(memberUserID) || memberUserID < 1) {
+    return res.status(400).json({ message: 'A valid user ID and member ID are required.' });
+  }
+  db.query(
+    'DELETE FROM family_circle WHERE parentUserID = ? AND memberUserID = ?',
+    [parentUserID, memberUserID],
+    (err, result) => {
+      if (err) return res.status(500).json({ message: 'Could not remove this family member.' });
+      if (!result.affectedRows) return res.status(404).json({ message: 'This member is not in your circle.' });
+      res.json({ message: 'Family member removed.' });
+    },
+  );
+});
+
 app.post('/live-location/:userID/sharing', (req, res) => {
   const userID = Number(req.params.userID);
   const isSharing = req.body.isSharing === true;

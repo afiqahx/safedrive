@@ -146,6 +146,34 @@ class _LocationPageState extends State<LocationPage> {
     if (result['success'] == true) await _refresh();
   }
 
+  Future<void> _removeMember(Map<String, dynamic> member) async {
+    final memberUserID = int.tryParse('${member['userID']}');
+    if (memberUserID == null) return;
+    final name = member['username']?.toString() ?? 'this member';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove family member?'),
+        content: Text('Remove $name from your family circle?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Remove', style: TextStyle(color: Colors.red))),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final result = await ApiService.removeFamilyMember(
+        parentUserID: widget.userID, memberUserID: memberUserID);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(result['message'] as String)));
+    if (result['success'] == true) await _refresh();
+  }
+
   bool _isSharing(Map<String, dynamic> member) =>
       member['isSharing'] == true || member['isSharing'] == 1;
 
@@ -609,6 +637,22 @@ class _LocationPageState extends State<LocationPage> {
               Text('Last update: ${_timeAgo(member['recordedAt'])}'),
               if (member['tripTitle'] != null)
                 Text('Trip: ${member['tripTitle']}'),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _removeMember(member);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                  ),
+                  icon: const Icon(Icons.person_remove_outlined, size: 18),
+                  label: const Text('Remove family member'),
+                ),
+              ),
             ]),
       )),
     );
