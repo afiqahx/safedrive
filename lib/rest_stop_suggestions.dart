@@ -18,16 +18,12 @@ class RestStopSuggestions extends StatefulWidget {
 }
 
 class _RestStopSuggestionsState extends State<RestStopSuggestions> {
-  // Search close by first because it is faster, then widen if nothing is found.
-  static const List<int> _searchRadiiKm = [30, 100];
+  static const double _searchRadiusMeters = 100000;
   static const int _resultLimit = 3;
 
   bool _loading = true;
   bool _needsLocationSettings = false;
   bool _needsAppSettings = false;
-  bool _hasError = false;
-  bool _usingLastKnownLocation = false;
-  String _status = 'Getting your location...';
   String? _message;
   Position? _position;
   List<_RestStop> _stops = [];
@@ -42,58 +38,22 @@ class _RestStopSuggestionsState extends State<RestStopSuggestions> {
     if (!mounted) return;
     setState(() {
       _loading = true;
-      _hasError = false;
-      _usingLastKnownLocation = false;
-      _status = 'Getting your location...';
       _message = null;
       _needsLocationSettings = false;
       _needsAppSettings = false;
     });
 
-    final position = await _findPosition();
-    if (position == null || !mounted) return;
-    setState(() => _position = position);
-
-    try {
-      var stops = <_RestStop>[];
-      for (final radiusKm in _searchRadiiKm) {
-        _setStatus('Searching for R&R stops within $radiusKm km...');
-        stops = await _fetchNearbyStops(position, radiusKm);
-        if (!mounted) return;
-        if (stops.isNotEmpty) break;
-      }
-
-      setState(() {
-        _stops = stops;
-        _loading = false;
-        _message = stops.isEmpty
-            ? 'Search finished. No R&R stops found within '
-                '${_searchRadiiKm.last} km of your location.'
-            : null;
-      });
-    } catch (error) {
-      debugPrint('R&R search error: $error');
-      _showMessage(
-        'Could not reach the R&R map servers. Check your internet connection, '
-        'then tap Retry.',
-      );
-    }
-  }
-
-  // Returns null after showing a message when no location is available.
-  Future<Position?> _findPosition() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
         _showMessage(
           'Turn on location services to find nearby R&R stops.',
           needsLocationSettings: true,
         );
-        return null;
+        return;
       }
 
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        _setStatus('Waiting for location permission...');
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||
@@ -102,60 +62,56 @@ class _RestStopSuggestionsState extends State<RestStopSuggestions> {
           'Allow SafeDrive to use your location to find nearby R&R stops.',
           needsAppSettings: true,
         );
-        return null;
+        return;
       }
 
-      _setStatus('Getting your location...');
-      try {
-        return await Geolocator.getCurrentPosition(
-          locationSettings:
-              const LocationSettings(accuracy: LocationAccuracy.medium),
-        ).timeout(const Duration(seconds: 15));
-      } catch (error) {
-        debugPrint('R&R current location error: $error');
-        final lastKnown = await Geolocator.getLastKnownPosition();
-        if (lastKnown == null) rethrow;
-        _usingLastKnownLocation = true;
-        return lastKnown;
-      }
-    } catch (error) {
-      debugPrint('R&R location error: $error');
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.medium),
+      ).timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      setState(() => _position = position);
+
+      final stops = await _fetchNearbyStops(position);
+      if (!mounted) return;
+      setState(() {
+        _stops = stops;
+        _loading = false;
+        _message =
+            stops.isEmpty ? 'No mapped R&R stops found within 100 km.' : null;
+      });
+    } on TimeoutException {
+      _showMessage('Could not get your location. Check GPS and try again.');
+    } catch (_) {
       _showMessage(
-        'Could not get your location. Move to an open area or check GPS, '
-        'then tap Retry.',
+        'Could not load nearby R&R stops. Check your connection and retry.',
       );
-      return null;
     }
   }
 
-  void _setStatus(String status) {
-    if (!mounted) return;
-    setState(() => _status = status);
-  }
-
-  Future<List<_RestStop>> _fetchNearbyStops(
-    Position position,
-    int radiusKm,
-  ) async {
-    final around =
-        'around:${radiusKm * 1000},${position.latitude},${position.longitude}';
+  Future<List<_RestStop>> _fetchNearbyStops(Position position) async {
     final query = '''
 [out:json][timeout:20];
 (
-  nwr($around)["highway"="services"];
-  nwr($around)["highway"="rest_area"];
-  nwr($around)["amenity"="rest_area"];
+  nwr(around:${_searchRadiusMeters.toInt()},${position.latitude},${position.longitude})["highway"="services"];
+  nwr(around:${_searchRadiusMeters.toInt()},${position.latitude},${position.longitude})["highway"="rest_area"];
+  nwr(around:${_searchRadiusMeters.toInt()},${position.latitude},${position.longitude})["amenity"="rest_area"];
 );
 out center tags;
 ''';
 
-    final response = await _requestOverpass(
-      query,
-      onRetry: () => _setStatus('Still searching. Trying another server...'),
-    );
+    final response = await _requestOverpass(query);
+
+    if (response.statusCode != 200) {
+      throw const FormatException('OpenStreetMap search failed.');
+    }
 
     final decoded = jsonDecode(response.body);
-    final elements = decoded['elements'] as List;
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Unexpected OpenStreetMap response.');
+    }
+    final elements = decoded['elements'];
+    if (elements is! List) return [];
 
     final seen = <String>{};
     final stops = <_RestStop>[];
@@ -219,7 +175,6 @@ out center tags;
     if (!mounted) return;
     setState(() {
       _loading = false;
-      _hasError = true;
       _message = message;
       _needsLocationSettings = needsLocationSettings;
       _needsAppSettings = needsAppSettings;
@@ -306,27 +261,14 @@ out center tags;
             ],
           ),
           if (_loading)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _status,
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
               ),
             )
           else if (_message != null)
@@ -334,17 +276,11 @@ out center tags;
               padding: const EdgeInsets.only(top: 8),
               child: Row(
                 children: [
-                  Icon(
-                    _hasError ? Icons.error_outline : Icons.info_outline,
-                    color: _hasError ? Colors.red : AppColors.blue,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _message!,
                       style: const TextStyle(
-                        color: AppColors.navy,
+                        color: AppColors.grey,
                         fontSize: 12,
                       ),
                     ),
@@ -363,14 +299,25 @@ out center tags;
             )
           else ...[
             const SizedBox(height: 8),
-            Text(
-              '${_stops.length} nearest R&R '
-              '${_stops.length == 1 ? 'stop' : 'stops'} found'
-              '${_usingLastKnownLocation ? ' (using your last known location)' : ''}',
-              style: const TextStyle(
-                color: Color(0xFF168B6A),
-                fontSize: 12,
+            const Text(
+              'R&R LOCATIONS',
+              style: TextStyle(
+                color: AppColors.grey,
+                fontSize: 10,
                 fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _mapView(),
+            const SizedBox(height: 14),
+            const Text(
+              'NEAREST STOPS',
+              style: TextStyle(
+                color: AppColors.grey,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.3,
               ),
             ),
             const SizedBox(height: 8),
@@ -401,6 +348,89 @@ out center tags;
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _mapView() {
+    final position = _position!;
+    final currentPoint = LatLng(position.latitude, position.longitude);
+    final points = [
+      currentPoint,
+      for (final stop in _stops) LatLng(stop.latitude, stop.longitude),
+    ];
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        height: 225,
+        child: Stack(
+          children: [
+            FlutterMap(
+              options: MapOptions(
+                initialCameraFit: CameraFit.coordinates(
+                  coordinates: points,
+                  padding: const EdgeInsets.all(38),
+                  maxZoom: 15,
+                ),
+                minZoom: 3,
+                maxZoom: 18,
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.safedrive',
+                  maxNativeZoom: 19,
+                ),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: currentPoint,
+                      width: 44,
+                      height: 52,
+                      alignment: Alignment.bottomCenter,
+                      child: const Icon(
+                        Icons.my_location,
+                        color: AppColors.blue,
+                        size: 34,
+                      ),
+                    ),
+                    for (final stop in _stops)
+                      Marker(
+                        point: LatLng(stop.latitude, stop.longitude),
+                        width: 44,
+                        height: 52,
+                        alignment: Alignment.bottomCenter,
+                        child: GestureDetector(
+                          onTap: () => _showStopDetails(stop),
+                          child: const Icon(
+                            Icons.location_on,
+                            color: Color(0xFFE58A12),
+                            size: 42,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: Material(
+                color: Colors.white.withValues(alpha: 0.92),
+                borderRadius: BorderRadius.circular(5),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                  child: Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(fontSize: 8, color: AppColors.navy),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -849,39 +879,22 @@ class _RestStop {
   }
 }
 
-Future<http.Response> _requestOverpass(
-  String query, {
-  VoidCallback? onRetry,
-}) async {
-  // The Asia server covers Malaysia. The others are worldwide backups.
+Future<http.Response> _requestOverpass(String query) async {
   final endpoints = [
-    Uri.https('ovp.dresel.systems', '/api-as/interpreter'),
-    Uri.https('overpass.private.coffee', '/api/interpreter'),
     Uri.https('overpass-api.de', '/api/interpreter'),
+    Uri.https('ovp.dresel.systems', '/api-as/interpreter'),
   ];
   Object? lastError;
 
-  for (var index = 0; index < endpoints.length; index++) {
-    if (index > 0) onRetry?.call();
+  for (final endpoint in endpoints) {
     try {
       final response = await http.post(
-        endpoints[index],
+        endpoint,
         headers: const {'User-Agent': 'SafeDrive Flutter app'},
         body: {'data': query},
-      ).timeout(const Duration(seconds: 15));
-      if (response.statusCode != 200) {
-        lastError = 'HTTP ${response.statusCode}';
-        continue;
-      }
-
-      // Overpass can answer 200 with a "remark" when the search itself failed.
-      final decoded = jsonDecode(response.body);
-      if (decoded is Map &&
-          decoded['elements'] is List &&
-          decoded['remark'] == null) {
-        return response;
-      }
-      lastError = 'Incomplete answer from ${endpoints[index].host}';
+      ).timeout(const Duration(seconds: 18));
+      if (response.statusCode == 200) return response;
+      lastError = 'HTTP ${response.statusCode}';
     } catch (error) {
       lastError = error;
     }

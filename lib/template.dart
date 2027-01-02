@@ -30,41 +30,29 @@ class Template extends StatelessWidget {
         backgroundColor: Colors.white,
         elevation: 0,
         titleSpacing: 18,
-        title: Row(
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/images/BLINK-app-logo.png',
-                height: 38,
-                width: 38,
-                fit: BoxFit.contain,
+            Text(
+              'BLINK',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: AppColors.navy,
               ),
             ),
-            const SizedBox(width: 9),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'BLINK',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.navy,
-                  ),
-                ),
-                Text(
-                  'Your Drive Monitor',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: AppColors.grey,
-                  ),
-                ),
-              ],
+            Text(
+              'Your Drive Monitor',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.grey,
+              ),
             ),
           ],
         ),
-        /**actions: const [
+      ),
+      /**actions: const [
           Padding(
             padding: EdgeInsets.only(right: 16),
             child: Center(
@@ -72,8 +60,6 @@ class Template extends StatelessWidget {
             ),
           ),
         ],**/
-      ),
-
       // page body
       body: body,
 
