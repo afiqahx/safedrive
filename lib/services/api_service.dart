@@ -318,6 +318,45 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> removeFamilyMember({
+    required int parentUserID,
+    required int memberUserID,
+  }) async {
+    try {
+      final response = await http
+          .delete(Uri.parse(
+              '$baseUrl/family-circle/$parentUserID/members/$memberUserID'))
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      return {
+        'success': response.statusCode == 200,
+        'message': data['message'] ?? 'Could not remove family member.',
+      };
+    } on http.ClientException {
+      return {
+        'success': false,
+        'message': 'Cannot reach $baseUrl. Make sure the backend is running.',
+      };
+    } on FormatException {
+      return {
+        'success': false,
+        'message':
+            'The backend route is missing. Restart safedrive_backend, then try again.',
+      };
+    } on TimeoutException {
+      return {
+        'success': false,
+        'message':
+            'The server did not respond. Check that it is running and try again.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Could not remove family member. Please try again.',
+      };
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> getFamilyMembers(
     int parentUserID,
   ) async {
