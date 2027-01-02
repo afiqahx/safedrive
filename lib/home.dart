@@ -5,6 +5,7 @@ import 'template.dart';
 import 'rest_stop_suggestions.dart';
 import 'camera_feed.dart';
 import 'services/api_service.dart';
+import 'package:flutter/services.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({
@@ -19,6 +20,25 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  static const MethodChannel _cameraServiceChannel =
+      MethodChannel('com.example.safedrive/camera_service');
+
+  Future<void> _startPhoneCameraService() async {
+    if (_selectedCamera != 'phone') return;
+
+    await _cameraServiceChannel.invokeMethod('startCameraService');
+
+    debugPrint('BLINK: Camera foreground service started');
+  }
+
+  Future<void> _stopPhoneCameraService() async {
+    if (_selectedCamera != 'phone') return;
+
+    await _cameraServiceChannel.invokeMethod('stopCameraService');
+
+    debugPrint('BLINK: Camera foreground service stopped');
+  }
+
   Timer? _pollTimer;
   Timer? _displayTimer;
 
@@ -26,6 +46,8 @@ class _HomePageState extends State<HomePage> {
 
   int? _tripID;
   int _alertCount = 0;
+  final List<DateTime> _microsleepAlerts = [];
+  bool _showMicrosleepLog = true;
   int _elapsedSeconds = 0;
 
   String _sessionState = 'idle';
@@ -154,6 +176,8 @@ class _HomePageState extends State<HomePage> {
       _isStartingSession = true;
     });
 
+    bool cameraServiceStarted = false;
+
     try {
       // Verify camera connection again before creating trip.
       final camera = await ApiService.getCameraStatus();
@@ -171,6 +195,10 @@ class _HomePageState extends State<HomePage> {
         );
         return;
       }
+
+      // Start Android foreground service for Phone Camera.
+      await _startPhoneCameraService();
+      cameraServiceStarted = _selectedCamera == 'phone';
 
       // Create new trip.
       final result = await ApiService.createTrip(
@@ -192,6 +220,8 @@ class _HomePageState extends State<HomePage> {
         _tripID = newTripID;
         _alertCount = 0;
         _elapsedSeconds = 0;
+        _microsleepAlerts.clear();
+        _showMicrosleepLog = true;
         _sessionState = 'running';
         _detectionStatus = 'NORMAL';
         _cameraOnline = true;
@@ -203,6 +233,14 @@ class _HomePageState extends State<HomePage> {
         ..start();
 
       _startTimers();
+
+      if (cameraServiceStarted) {
+        try {
+          await _stopPhoneCameraService();
+        } catch (serviceError) {
+          debugPrint('Failed to stop camera service: $serviceError');
+        }
+      }
 
       _showMessage('Monitoring session started!');
     } catch (e) {
@@ -277,6 +315,8 @@ class _HomePageState extends State<HomePage> {
         debugPrint('BLINK: MICROSLEEP NOTIFICATION TRIGGERED');
 
         await NotificationService.showMicrosleepAlert();
+        _microsleepAlerts.insert(0, DateTime.now());
+        setState(() {});
 
         _lastNotifiedStatus = 'MICROSLEEP';
       }
@@ -326,6 +366,7 @@ class _HomePageState extends State<HomePage> {
 
     try {
       await ApiService.pauseMonitoringSession(_tripID!);
+      await _stopPhoneCameraService();
 
       if (!mounted) return;
 
@@ -351,6 +392,7 @@ class _HomePageState extends State<HomePage> {
 
     try {
       await ApiService.resumeMonitoringSession(_tripID!);
+      await _startPhoneCameraService();
 
       if (!mounted) return;
 
@@ -381,6 +423,7 @@ class _HomePageState extends State<HomePage> {
       await ApiService.finishTrip(
         tripID: _tripID!,
       );
+      await _stopPhoneCameraService();
 
       if (!mounted) return;
 
@@ -502,6 +545,24 @@ class _HomePageState extends State<HomePage> {
               _selectedCamera == value) {
             return;
           }
+
+          // Start foreground service BEFORE opening phone camera
+          if (value == 'phone') {
+            try {
+              await _startPhoneCameraService();
+              debugPrint('BLINK: Foreground camera service started');
+            } catch (e) {
+              debugPrint('BLINK SERVICE ERROR: $e');
+
+              _showMessage('Unable to start background camera service.');
+              return;
+            }
+          } else {
+            // Stop phone camera foreground service when switching to RPi
+            await _stopPhoneCameraService();
+          }
+
+          if (!mounted) return;
 
           setState(() {
             _selectedCamera = value;
@@ -635,6 +696,136 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  // FORMAT MICROSLEEP ALERT TIME
+  String _formatAlertTime(DateTime time) {
+    return '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}';
+  }
+
+// MICROSLEEP ALERT HISTORY
+  Widget _buildMicrosleepAlertLog() {
+    if (_microsleepAlerts.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      child: Column(
+        children: [
+          // SHOW / HIDE BUTTON
+          InkWell(
+            onTap: () {
+              setState(() {
+                _showMicrosleepLog = !_showMicrosleepLog;
+              });
+            },
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(
+                  _showMicrosleepLog ? 'Hide Log' : 'Show Log',
+                  style: const TextStyle(
+                    color: AppColors.blue,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  _showMicrosleepLog
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: AppColors.blue,
+                  size: 18,
+                ),
+              ],
+            ),
+          ),
+
+          // ALERT LIST
+          if (_showMicrosleepLog) ...[
+            const SizedBox(height: 10),
+            ..._microsleepAlerts.map((alertTime) {
+              return Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 9),
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF5F5),
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: const Color(0xFFF5DDDF),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Text(
+                      _formatAlertTime(alertTime),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.grey,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Icon(
+                      Icons.circle,
+                      color: Colors.red,
+                      size: 10,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Microsleep Detected',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF202938),
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Driver eye closure detected',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFCE1E3),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Critical',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFB42332),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -819,7 +1010,8 @@ class _HomePageState extends State<HomePage> {
               ),
             ],
           ),
-
+          const SizedBox(height: 20),
+          _buildMicrosleepAlertLog(),
           const SizedBox(height: 20),
 
           // SESSION BUTTONS

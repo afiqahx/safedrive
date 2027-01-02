@@ -338,9 +338,13 @@ def camera_loop():
                 except Empty:
 
                     with lock:
-                        camera_status["online"] = False
-                        camera_status["status"] = "WAITING FOR PHONE"
-
+                        camera_status.update({
+                        "online": False,
+                        "status": "WAITING FOR PHONE",
+                        "eye_state": "UNKNOWN",
+                        "fps": 0,
+                        "closure_duration": 0.0
+                    })
                     continue
 
                 # Mirror webcam image

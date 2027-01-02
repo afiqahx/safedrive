@@ -495,7 +495,7 @@ app.post('/register', (req, res) => {
 
 
 // LOGIN
-app.post('/login', (req, res) => {
+app.post('/login', async (req, res) => {
 
     const { email, password } = req.body;
 
@@ -513,7 +513,7 @@ app.post('/login', (req, res) => {
         WHERE email = ?
     `;
 
-    db.query(sql, [cleanEmail], (err, results) => {
+    db.query(sql, [cleanEmail], async (err, results) => {
 
         if (err) {
             console.error('LOGIN DATABASE ERROR:', err);
@@ -531,11 +531,16 @@ app.post('/login', (req, res) => {
 
         const user = results[0];
 
-        if (user.password !== password) {
-            return res.status(401).json({
-                message: 'Incorrect email or password.'
-            });
-        }
+        const isValidPassword = await verifyPassword(
+            user.password,
+            password
+        );
+
+      if (!isValidPassword) {
+          return res.status(401).json({
+              message: 'Incorrect email or password.'
+          });
+      }
 
         // Return user information inside a user object
         return res.status(200).json({
@@ -1243,6 +1248,83 @@ app.put('/users/:userID/profile', async (req, res) => {
     }
     console.error('UPDATE PROFILE ERROR:', err);
     res.status(500).json({ message: 'Failed to update profile.' });
+  }
+});
+
+
+// CHANGE PASSWORD
+app.post('/change-password', async (req, res) => {
+  const { userID, currentPassword, newPassword } = req.body;
+
+  // Validate input
+  if (!userID || !currentPassword || !newPassword) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please complete all password fields.'
+    });
+  }
+
+  if (newPassword.length < 8) {
+    return res.status(400).json({
+      success: false,
+      message: 'New password must be at least 8 characters.'
+    });
+  }
+
+  if (currentPassword === newPassword) {
+    return res.status(400).json({
+      success: false,
+      message: 'New password must be different from your current password.'
+    });
+  }
+
+  try {
+    // Get the user's current password
+    const [users] = await dbAsync.execute(
+      'SELECT password FROM user WHERE userID = ?',
+      [Number(userID)]
+    );
+
+    if (users.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.'
+      });
+    }
+
+    // Verify current password
+    const isValid = await verifyPassword(
+      users[0].password,
+      currentPassword
+    );
+
+    if (!isValid) {
+      return res.status(401).json({
+        success: false,
+        message: 'Current password is incorrect.'
+      });
+    }
+
+    // Hash and save new password
+    const newPasswordHash = await hashPassword(newPassword);
+
+    await dbAsync.execute(
+      'UPDATE user SET password = ? WHERE userID = ?',
+      [newPasswordHash, Number(userID)]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password changed successfully!'
+    });
+
+  } catch (err) {
+    console.error('CHANGE PASSWORD ERROR:', err);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to change password. Please try again.'
+    });
   }
 });
 

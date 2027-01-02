@@ -271,18 +271,18 @@ class _CameraFeedState extends State<CameraFeed> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(
     AppLifecycleState state,
   ) {
-    if (state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.paused) {
-      _stopPhoneCamera();
-    }
+    if (!_isPhoneCamera) return;
 
-    if (state == AppLifecycleState.resumed && _isPhoneCamera) {
+    if (state == AppLifecycleState.resumed) {
+      debugPrint('BLINK resumed');
+
       _streamKey++;
-      _startPhoneCamera();
 
       if (mounted) {
         setState(() {});
       }
+
+      _startPhoneCamera();
     }
   }
 

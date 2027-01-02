@@ -74,7 +74,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final nameController = TextEditingController(
       text: contact?['name']?.toString() ?? '',
     );
-    final existingRelationship = contact?['relationship']?.toString().trim() ?? '';
+    final existingRelationship =
+        contact?['relationship']?.toString().trim() ?? '';
     const relationships = [
       'Father',
       'Mother',
@@ -89,10 +90,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       'Friend',
       'Other',
     ];
-    String? selectedRelationship = existingRelationship.isEmpty ? null : existingRelationship;
+    String? selectedRelationship =
+        existingRelationship.isEmpty ? null : existingRelationship;
     final relationshipOptions = {
       ...relationships,
-      if (existingRelationship.isNotEmpty && !relationships.contains(existingRelationship))
+      if (existingRelationship.isNotEmpty &&
+          !relationships.contains(existingRelationship))
         existingRelationship,
     }.toList();
     final phoneController = TextEditingController(
@@ -438,6 +441,222 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _changePassword() async {
+    final currentController = TextEditingController();
+    final newController = TextEditingController();
+    final confirmController = TextEditingController();
+
+    final formKey = GlobalKey<FormState>();
+
+    bool obscureCurrent = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+
+    final shouldUpdate = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            'Change Password',
+            style: TextStyle(
+              color: Color(0xFF142B4A),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Enter your current password to verify '
+                      'your identity.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF718096),
+                      ),
+                    ),
+
+                    const SizedBox(height: 18),
+
+                    // CURRENT PASSWORD
+                    TextFormField(
+                      controller: currentController,
+                      obscureText: obscureCurrent,
+                      decoration: InputDecoration(
+                        labelText: 'Current Password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureCurrent
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () {
+                            setDialogState(() {
+                              obscureCurrent = !obscureCurrent;
+                            });
+                          },
+                        ),
+                      ),
+                      validator: _required,
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // NEW PASSWORD
+                    TextFormField(
+                      controller: newController,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: 'New Password',
+                        prefixIcon: const Icon(Icons.key_outlined),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureNew
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () {
+                            setDialogState(() {
+                              obscureNew = !obscureNew;
+                            });
+                          },
+                        ),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Please enter a new password.';
+                        }
+
+                        if (value.length < 8) {
+                          return 'Minimum 8 characters required.';
+                        }
+
+                        if (value == currentController.text) {
+                          return 'Choose a different password.';
+                        }
+
+                        return null;
+                      },
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // CONFIRM PASSWORD
+                    TextFormField(
+                      controller: confirmController,
+                      obscureText: obscureConfirm,
+                      decoration: InputDecoration(
+                        labelText: 'Confirm New Password',
+                        prefixIcon: const Icon(Icons.lock_reset),
+                        border: const OutlineInputBorder(),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureConfirm
+                                ? Icons.visibility_off
+                                : Icons.visibility,
+                          ),
+                          onPressed: () {
+                            setDialogState(() {
+                              obscureConfirm = !obscureConfirm;
+                            });
+                          },
+                        ),
+                      ),
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return 'Please confirm your password.';
+                        }
+
+                        if (value != newController.text) {
+                          return 'Passwords do not match.';
+                        }
+
+                        return null;
+                      },
+                    ),
+
+                    const SizedBox(height: 12),
+
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Password must contain at least 8 characters.',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Color(0xFF718096),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2862E9),
+              ),
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Update Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (shouldUpdate == true && mounted) {
+      setState(() => _saving = true);
+
+      final result = await ApiService.changePassword(
+        userID: widget.userID,
+        currentPassword: currentController.text,
+        newPassword: newController.text,
+      );
+
+      if (!mounted) {
+        currentController.dispose();
+        newController.dispose();
+        confirmController.dispose();
+        return;
+      }
+
+      setState(() => _saving = false);
+
+      if (result['success'] == true) {
+        _showMessage('Password updated successfully!');
+      } else {
+        _showMessage(
+          result['message']?.toString() ?? 'Could not update password.',
+        );
+      }
+    }
+
+    currentController.dispose();
+    newController.dispose();
+    confirmController.dispose();
+  }
+
   Future<void> _deleteAccount() async {
     final passwordController = TextEditingController();
     final formKey = GlobalKey<FormState>();
@@ -547,6 +766,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onVehicleChanged: _selectVehicle,
             onEdit: _editInformation,
             onDelete: _deleteAccount,
+            onChangePassword: _changePassword,
             onLogout: widget.onLogout,
           ),
           const SizedBox(height: 14),
@@ -600,6 +820,7 @@ class _ProfileCard extends StatelessWidget {
     required this.onVehicleChanged,
     required this.onEdit,
     required this.onDelete,
+    required this.onChangePassword,
     required this.onLogout,
   });
 
@@ -613,6 +834,7 @@ class _ProfileCard extends StatelessWidget {
   final ValueChanged<int?> onVehicleChanged;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback onChangePassword;
   final VoidCallback onLogout;
 
   String _value(dynamic value) {
@@ -785,47 +1007,13 @@ class _ProfileCard extends StatelessWidget {
                     label: 'Plate Number',
                     value: _value(vehicle?['plate_number'])),
                 _InfoRow(label: 'Contact Phone', value: phone, last: true),
+                _PasswordInfoRow(
+                  onTap: onChangePassword,
+                ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 42,
-                  child: FilledButton(
-                    onPressed: onEdit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2862E9),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('Edit Information',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.bold)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              SizedBox(
-                height: 42,
-                child: OutlinedButton(
-                  onPressed: onDelete,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFD84646),
-                    side: const BorderSide(color: Color(0xFFF0C4C4)),
-                    backgroundColor: const Color(0xFFFFF4F4),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('Delete',
-                      style:
-                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -858,6 +1046,63 @@ class _InfoRow extends StatelessWidget {
                       fontWeight: FontWeight.w600))),
         ]),
       );
+}
+
+class _PasswordInfoRow extends StatelessWidget {
+  const _PasswordInfoRow({
+    required this.onTap,
+  });
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 7),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Row(
+          children: [
+            // Password label
+            const Expanded(
+              child: Text(
+                'Password',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Color(0xFF66788F),
+                ),
+              ),
+            ),
+
+            const SizedBox(width: 10),
+
+            // Password dots aligned with other information
+            Expanded(
+              child: Row(
+                children: [
+                  const Text(
+                    '••••••••',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: Color(0xFF263B59),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(
+                    Icons.edit_outlined,
+                    size: 14,
+                    color: Color(0xFF2862E9),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _EmergencyContactsCard extends StatelessWidget {

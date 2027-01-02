@@ -18,7 +18,7 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage> {
   List<Map<String, dynamic>> trips = [];
   bool isLoading = true;
-
+  bool isFilterExpanded = false;
   String selectedDateFilter = 'All Dates';
   DateTime? customDate;
   String selectedCameraFilter = 'All Cameras';
@@ -65,7 +65,7 @@ class _HistoryPageState extends State<HistoryPage> {
       return 'Phone Cam';
     }
 
-    return 'Unknown';
+    return 'Phone Cam'; // Default to Phone Cam if unknown
   }
 
   List<Map<String, dynamic>> get filteredTrips {
@@ -461,109 +461,406 @@ class _HistoryPageState extends State<HistoryPage> {
     );
   }
 
-  Widget buildDateFilter() {
-    return SizedBox(
-      width: 165,
-      child: DropdownButtonFormField<String>(
-        value: selectedDateFilter,
-        isExpanded: true,
-        decoration: InputDecoration(
-          prefixIcon: const Icon(
-            Icons.filter_list,
-            size: 20,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 10,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(
-              color: Colors.grey.shade400,
+  Future<void> selectDateFilter(String value) async {
+    if (value == 'Custom Date') {
+      final pickedDate = await showDatePicker(
+        context: context,
+        initialDate: customDate ?? DateTime.now(),
+        firstDate: DateTime(2020),
+        lastDate: DateTime.now(),
+        builder: (context, child) {
+          return Theme(
+            data: Theme.of(context).copyWith(
+              colorScheme: const ColorScheme.light(
+                primary: AppColors.blue,
+                onPrimary: Colors.white,
+                surface: Colors.white,
+              ),
             ),
-          ),
-        ),
-        items: dateFilterOptions.map((option) {
-          return DropdownMenuItem<String>(
-            value: option,
-            child: Text(
-              option,
-              style: const TextStyle(fontSize: 13),
-            ),
+            child: child!,
           );
-        }).toList(),
-        onChanged: (value) async {
-          if (value == null) return;
-
-          if (value == 'Custom Date') {
-            final pickedDate = await showDatePicker(
-              context: context,
-              initialDate: customDate ?? DateTime.now(),
-              firstDate: DateTime(2020),
-              lastDate: DateTime.now(),
-            );
-
-            if (pickedDate == null) return;
-
-            setState(() {
-              selectedDateFilter = value;
-              customDate = pickedDate;
-            });
-          } else {
-            setState(() {
-              selectedDateFilter = value;
-              customDate = null;
-            });
-          }
         },
+      );
+
+      if (pickedDate == null) return;
+
+      setState(() {
+        selectedDateFilter = value;
+        customDate = pickedDate;
+      });
+    } else {
+      setState(() {
+        selectedDateFilter = value;
+        customDate = null;
+      });
+    }
+  }
+
+  void resetFilters() {
+    setState(() {
+      selectedDateFilter = 'All Dates';
+      selectedCameraFilter = 'All Cameras';
+      customDate = null;
+    });
+  }
+
+  Widget buildFilterButton() {
+    final hasActiveFilter = selectedDateFilter != 'All Dates' ||
+        selectedCameraFilter != 'All Cameras';
+
+    return OutlinedButton.icon(
+      onPressed: () {
+        setState(() {
+          isFilterExpanded = !isFilterExpanded;
+        });
+      },
+      icon: Icon(
+        isFilterExpanded ? Icons.close_rounded : Icons.tune_rounded,
+        size: 17,
+      ),
+      label: Text(
+        isFilterExpanded ? 'Hide Filters' : 'Filter',
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.blue,
+        backgroundColor: Colors.white,
+        side: BorderSide(
+          color: hasActiveFilter ? AppColors.blue : Colors.grey.shade300,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 13,
+          vertical: 9,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+        textStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
 
-  Widget buildCameraFilter() {
-    return Wrap(
-      spacing: 8,
-      children: cameraFilterOptions.map((option) {
-        final isSelected = selectedCameraFilter == option;
+  Widget buildFilterSection() {
+    final hasActiveFilter = selectedDateFilter != 'All Dates' ||
+        selectedCameraFilter != 'All Cameras';
 
-        Color selectedColor;
+    final dateOptions = [
+      {'label': 'All', 'value': 'All Dates'},
+      {'label': 'Today', 'value': 'Today'},
+      {'label': 'This Week', 'value': 'This Week'},
+      {'label': 'This Month', 'value': 'This Month'},
+    ];
 
-        switch (option) {
-          case 'RPi Cam':
-            selectedColor = Colors.deepPurple;
-            break;
-
-          case 'Phone Cam':
-            selectedColor = Colors.green;
-            break;
-
-          default:
-            selectedColor = AppColors.blue;
-        }
-
-        return ChoiceChip(
-          label: Text(option),
-          selected: isSelected,
-          selectedColor: selectedColor,
-          backgroundColor: Colors.white,
-          labelStyle: TextStyle(
-            color: isSelected ? Colors.white : selectedColor,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.grey.shade200),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
-          side: BorderSide(
-            color: selectedColor,
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // FILTER HEADER
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppColors.blue.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.tune_rounded,
+                  color: AppColors.blue,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Filter Trips',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.navy,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      'Find trips using date and camera',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (hasActiveFilter)
+                TextButton(
+                  onPressed: resetFilters,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'Reset',
+                    style: TextStyle(
+                      color: AppColors.blue,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+            ],
           ),
-          onSelected: (_) {
-            setState(() {
-              selectedCameraFilter = option;
-            });
-          },
-        );
-      }).toList(),
+
+          const SizedBox(height: 20),
+
+          // DATE FILTER TITLE
+          const Text(
+            'DATE RANGE',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey,
+              letterSpacing: 0.8,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // DATE FILTER CHIPS
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ...dateOptions.map((option) {
+                  final isSelected = selectedDateFilter == option['value'];
+
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(option['label']!),
+                      selected: isSelected,
+                      showCheckmark: false,
+                      selectedColor: AppColors.blue,
+                      backgroundColor: const Color(0xFFF4F6F9),
+                      side: BorderSide(
+                        color:
+                            isSelected ? AppColors.blue : Colors.grey.shade200,
+                      ),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isSelected ? Colors.white : AppColors.navy,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onSelected: (_) {
+                        selectDateFilter(option['value']!);
+                      },
+                    ),
+                  );
+                }),
+
+                // CUSTOM DATE BUTTON
+                ChoiceChip(
+                  label: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.calendar_month_rounded,
+                        size: 15,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        customDate == null
+                            ? 'Custom'
+                            : '${customDate!.day.toString().padLeft(2, '0')}/'
+                                '${customDate!.month.toString().padLeft(2, '0')}/'
+                                '${customDate!.year}',
+                      ),
+                    ],
+                  ),
+                  selected: selectedDateFilter == 'Custom Date',
+                  showCheckmark: false,
+                  selectedColor: AppColors.blue,
+                  backgroundColor: const Color(0xFFF4F6F9),
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selectedDateFilter == 'Custom Date'
+                        ? Colors.white
+                        : AppColors.navy,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  onSelected: (_) {
+                    selectDateFilter('Custom Date');
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          // CAMERA FILTER TITLE
+          const Text(
+            'CAMERA SOURCE',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey,
+              letterSpacing: 0.8,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // CAMERA SELECTION
+          Row(
+            children: [
+              _cameraFilterButton(
+                'All Cameras',
+                Icons.camera_alt_outlined,
+                AppColors.blue,
+              ),
+              const SizedBox(width: 8),
+              _cameraFilterButton(
+                'RPi Cam',
+                Icons.videocam_outlined,
+                Colors.deepPurple,
+              ),
+              const SizedBox(width: 8),
+              _cameraFilterButton(
+                'Phone Cam',
+                Icons.phone_android_rounded,
+                Colors.green,
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 15),
+
+          // FILTER RESULT COUNT
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: 11,
+              vertical: 10,
+            ),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF4F7FB),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 15,
+                  color: AppColors.blue,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '${filteredTrips.length} trip(s) found',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.navy,
+                    ),
+                  ),
+                ),
+                if (hasActiveFilter)
+                  const Text(
+                    'Filtered results',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppColors.blue,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // CAMERA FILTER BUTTON
+  Widget _cameraFilterButton(
+    String option,
+    IconData icon,
+    Color color,
+  ) {
+    final isSelected = selectedCameraFilter == option;
+
+    return Expanded(
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            selectedCameraFilter = option;
+          });
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          padding: const EdgeInsets.symmetric(
+            vertical: 12,
+            horizontal: 4,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? color.withOpacity(0.12) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected ? color : Colors.grey.shade200,
+              width: isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: color,
+                size: 21,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                option == 'All Cameras'
+                    ? 'All'
+                    : option == 'RPi Cam'
+                        ? 'RPi Cam'
+                        : 'Phone',
+                style: TextStyle(
+                  color: isSelected ? color : AppColors.navy,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -802,34 +1099,53 @@ class _HistoryPageState extends State<HistoryPage> {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Recent Trips',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
+                          // RECENT TRIPS HEADER
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Recent Trips',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              buildFilterButton(),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          // DATE FILTER
-                          buildDateFilter(),
-                          const SizedBox(height: 12),
-                          // CAMERA FILTER
-                          buildCameraFilter(),
 
                           const SizedBox(height: 12),
-                          Text(
-                            '${filteredTrips.length} trip(s) found',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
+
+                          // COLLAPSIBLE FILTER CONTAINER
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeInOut,
+                            child: isFilterExpanded
+                                ? Padding(
+                                    padding: const EdgeInsets.only(bottom: 14),
+                                    child: buildFilterSection(),
+                                  )
+                                : const SizedBox(width: double.infinity),
+                          ),
+
+                          // TRIP COUNT
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              '${filteredTrips.length} trip(s) found',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 12),
+
+                          // FILTERED TRIPS
                           if (filteredTrips.isEmpty)
                             const Center(
                               child: Padding(
                                 padding: EdgeInsets.all(20),
-                                child: Text('No trips found for this date.'),
+                                child: Text('No trips found.'),
                               ),
                             )
                           else
